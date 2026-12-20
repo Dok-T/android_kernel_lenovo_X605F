@@ -1,0 +1,29 @@
+name: Import verified 4.19 source snapshot
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-4.19.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Create 4.19 only if absent
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code origin refs/heads/4.19; then exit 0; fi
+          rev=7c160d0ca3fbb10676c26c9d99bb48f98eed8a30
+          tree=0f089665a9b561084bc42890f194952a930fd9cf
+          git fetch --no-tags --depth=1 https://github.com/fruzz3/android_kernel_xiaomi_msm8953.git "$rev"
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$tree"
+          git cat-file -e "$rev:arch/arm64/boot/dts/vendor/qcom/sda450.dtsi"
+          git cat-file -e "$rev:arch/arm64/boot/dts/vendor/qcom/sdm450.dtsi"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          commit=$(git commit-tree "$tree" -m 'Linux 4.19.325 MSM8953 donor snapshot (not a TB-X605F build)' -m "Source: https://github.com/fruzz3/android_kernel_xiaomi_msm8953/commit/$rev (GPL-2.0-only). Original Git tree $tree. Upstream credits in README.md.")
+          git push origin "$commit:refs/heads/4.19"
