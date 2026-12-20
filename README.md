@@ -1,18 +1,11 @@
+# Lenovo Tab M10 Wi-Fi • TB-X605F
 
-#  [OFFICIAL][3.8.120] kernel for Lenovo Smart Tab M10 wifi (TB-X605F/L)
+| Branch | Scope |
+|---|---|
+| [official-3.18.120](https://github.com/Dok-T/android_kernel_lenovo_X605F/tree/official-3.18.120) | Unmodified Lenovo Android 9 source mirror, including upstream history |
+| main | Lenovo 3.18.120 with GitHub Actions and porting notes |
+| [4.19](https://github.com/Dok-T/android_kernel_lenovo_X605F/tree/4.19) | Experimental Linux 4.19.325 MSM8953 donor snapshot, no Lenovo board port yet |
 
-Lenovo released this source code on 4 June 2020.
+Run workflows from main. The 4.19 job checks out the **4.19** branch and compiles Qualcomm reference device trees for SDA450 and SDM450. The optional generic kernel has no X605F panel or board integration. **Do not flash the reference artifacts.**
 
-According to Lenovo, the same kernel works for the TB-X605F (wifi) and TB-X605L (LTE) variants.
-
-The code is msm-3.18.120, which is the same version as included in the offically-released stock ROM for Android Pie.
-
-## compile
-To compile the kernel:
-
-	export PATH=$PWD/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin/:$PATH
-	rm -rf out/
-	make ARCH=arm64 CROSS_COMPILE=aarch64-linux-android- O=out m10_msmcortex_defconfig
-	make ARCH=arm64 CROSS_COMPILE=aarch64-linux-android- O=out -j8
-
-The kernel is built to:  out/arch/arm64/boot/image.gz
+[Build notes and source provenance](X605F.md) · [LineageOS](https://github.com/Dok-T/android_device_lenovo_X605F) · [TWRP](https://github.com/Dok-T/twrp_device_lenovo_X605F) · [Vendor](https://github.com/Dok-T/android_vendor_lenovo_X605F)

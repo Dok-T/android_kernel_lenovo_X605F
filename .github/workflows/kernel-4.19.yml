@@ -1,0 +1,65 @@
+name: Linux 4.19 reference boards (not flashable on X605F)
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        type: boolean
+        description: Also build generic ARM64 Image.gz
+        default: false
+  push:
+    branches: [main]
+    paths: ['.github/workflows/kernel-4.19.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    env:
+      ARCH: arm64
+      SUBARCH: arm64
+      CROSS_COMPILE: aarch64-linux-gnu-
+      CROSS_COMPILE_ARM32: arm-linux-gnueabi-
+      LLVM: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/heads/4.19
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bc bison build-essential flex clang llvm lld libssl-dev libelf-dev gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler
+      - name: Compile SDM450 and SDA450 reference DTBs
+        shell: bash
+        run: |
+          mkdir -p dist out
+          git rev-parse HEAD > dist/SOURCE_REVISION
+          exec > >(tee build-4.19.log) 2>&1
+          make O=out vendor/msm8953-perf_defconfig
+          grep -q '^CONFIG_ARCH_MSM8953=y' out/.config
+          make O=out -j"$(nproc)" vendor/qcom/sda450-mtp.dtb vendor/qcom/sdm450-mtp.dtb
+          for file in sda450-mtp sdm450-mtp; do
+            dtb=out/arch/arm64/boot/dts/vendor/qcom/$file.dtb
+            test -s "$dtb"
+            fdtget "$dtb" / model
+            fdtget -t u "$dtb" / qcom,msm-id
+            cp "$dtb" dist/
+          done
+          cp out/.config dist/kernel.config
+      - name: Optional generic image
+        if: inputs.full
+        shell: bash
+        run: |
+          make O=out -j"$(nproc)" Image.gz 2>&1 | tee -a build-4.19.log
+          cp out/arch/arm64/boot/Image.gz dist/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reference-4.19-log
+          path: build-4.19.log
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reference-4.19-NOT-FOR-FLASH
+          path: dist/
+          retention-days: 14
