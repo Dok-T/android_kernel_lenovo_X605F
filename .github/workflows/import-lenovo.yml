@@ -1,0 +1,29 @@
+name: Import Lenovo GPL source once
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-lenovo.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Merge the official M10 source history at a fixed commit
+        run: |
+          set -euo pipefail
+          if test -f Makefile; then echo 'Already imported'; exit 0; fi
+          rev=71070ded2014ecbb12c9fdb173522657f3dc931d
+          git fetch --no-tags https://github.com/Yahoo-Mike/android_kernel_lenovo_X605F.git "$rev"
+          test "$(git rev-parse FETCH_HEAD)" = "$rev"
+          git cat-file -e "$rev:arch/arm64/configs/m10_msmcortex_defconfig"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git merge --allow-unrelated-histories --no-ff "$rev" -m 'Merge Lenovo M10 GPL 3.18.120 from Yahoo-Mike official-3.18.120'
+          git push origin HEAD:refs/heads/main

@@ -1,0 +1,56 @@
+name: X605F kernel 3.18.120
+on:
+  workflow_dispatch:
+    inputs:
+      defconfig:
+        type: choice
+        options: [m10_msmcortex_defconfig, m10_msmcortex-perf_defconfig]
+        default: m10_msmcortex_defconfig
+  push:
+    branches: [main, official-3.18.120, lineage-16.0]
+permissions:
+  contents: read
+jobs:
+  kernel:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      ARCH: arm64
+      CROSS_COMPILE: aarch64-linux-android-
+      DEFCONFIG: ${{ inputs.defconfig || 'm10_msmcortex_defconfig' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Android GCC 4.9
+        run: |
+          test -f Makefile
+          sudo apt-get update -qq
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev python2 gcc-multilib
+          git clone --depth 1 -b android-9.0.0_r61 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 "$RUNNER_TEMP/gcc"
+          ln -s /usr/bin/python2 "$RUNNER_TEMP/gcc/bin/python"
+          echo "$RUNNER_TEMP/gcc/bin" >> "$GITHUB_PATH"
+      - name: Build Image.gz-dtb and modules
+        shell: bash
+        run: |
+          mkdir -p out dist
+          make O="$PWD/out" HOSTCFLAGS=-fcommon "$DEFCONFIG" 2>&1 | tee build.log
+          make O="$PWD/out" HOSTCFLAGS=-fcommon -j"$(nproc)" Image.gz-dtb modules 2>&1 | tee -a build.log
+          test -s out/arch/arm64/boot/Image.gz-dtb
+          cp out/arch/arm64/boot/Image.gz-dtb dist/
+          cp out/.config dist/kernel.config
+          (cd out && find . -name '*.ko' -print0 | tar -czf ../dist/modules.tar.gz --null -T -)
+          (cd dist && sha256sum Image.gz-dtb kernel.config modules.tar.gz > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: X605F-kernel-log
+          path: build.log
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X605F-kernel
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
