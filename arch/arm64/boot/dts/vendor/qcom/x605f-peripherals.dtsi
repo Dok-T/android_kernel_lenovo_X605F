@@ -49,7 +49,30 @@
 	msmdwc,pogo_en_pin = <&tlmm 45 0>;
 };
 
-/* Audio: external headset micbias (msm8953-audio-mtp.dtsi) */
+#include "x605f-camera.dtsi"
+
+/*
+ * Audio (msm8953-audio.dtsi, msm8953-audio-mtp.dtsi): external headset micbias, HPHL switch, the two
+ * one-wire speaker amplifiers of the M10 (GPIO 36 and 91; the P10 adds 66 and 22) and the SGM3712
+ * headphone switch, read by the Lenovo speaker path of audio-legacy msm8952.c. Routing as Lenovo.
+ */
 &int_codec {
+	qcom,msm-mbhc-hphl-swh = <1>;
 	qcom,msm-hs-micbias-type = "external";
+	qcom,msm-spk-ext-pa1 = <&tlmm 36 0x1>;
+	qcom,msm-spk-ext-pa2 = <&tlmm 91 0x1>;
+	qcom,msm-sgm3712-en = <&tlmm 96 0x1>;
+	qcom,msm-sgm3712-in = <&tlmm 92 0x1>;
+	qcom,audio-routing =
+		"RX_BIAS", "MCLK",
+		"SPK_RX_BIAS", "MCLK",
+		"INT_LDO_H", "MCLK",
+		"MIC BIAS External", "Handset Mic",
+		"MIC BIAS External2", "Headset Mic",
+		"MIC BIAS External", "Secondary Mic",
+		"AMIC1", "MIC BIAS External",
+		"AMIC2", "MIC BIAS External2",
+		"AMIC3", "MIC BIAS External",
+		"WSA_SPK OUT", "VDD_WSA_SWITCH",
+		"SpkrMono WSA_IN", "WSA_SPK OUT";
 };
