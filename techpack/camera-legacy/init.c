@@ -34,6 +34,10 @@ static int __init camera_legacy_init(void)
 #endif
 #endif
 
+#if IS_ENABLED(CONFIG_MSMB_CAMERA_LEGACY_DEFAULT)
+	camera_legacy_enable = true;
+#endif
+
 	if (camera_legacy_enable)
 		pr_info("Enable Legacy Camera Stack.\n");
 

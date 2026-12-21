@@ -10,4 +10,21 @@ config MSMB_CAMERA_LEGACY
 	  adds support for the camera driver stack including sensor, isp
 	  and postprocessing drivers. (Legacy)
 
+config MSMB_CAMERA_LEGACY_DEFAULT
+	bool "Always use the legacy camera stack"
+	depends on MSMB_CAMERA_LEGACY
+	help
+	  The legacy stack is normally enabled at runtime only on some
+	  Xiaomi MSM8953 boards. Say Y on other boards whose camera HAL
+	  expects the older camera_v2 ioctl ABI (for example blobs built
+	  for a 3.18 kernel). The newer stack in drivers/media is then
+	  disabled at runtime, so only one stack binds the camera nodes.
+
+config CAMERA_TAB5_M10
+	bool "Lenovo TAB5 M10 (TB-X605F/L) camera OTP support"
+	depends on MSMB_CAMERA_LEGACY
+	help
+	  Read the Hynix Hi-556 rear sensor OTP the way the Lenovo 3.18
+	  kernel does, before the userspace eeprom memory map is parsed.
+
 endmenu

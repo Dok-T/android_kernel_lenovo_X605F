@@ -37,6 +37,11 @@ static int __init msmb_camera_init(void)
 #endif
 #endif
 
+#if IS_ENABLED(CONFIG_MSMB_CAMERA_LEGACY_DEFAULT)
+	/* The legacy stack in techpack/camera-legacy owns the hardware. */
+	msmb_camera_enable = false;
+#endif
+
 	if (msmb_camera_enable)
 		pr_info("Enable MSMB Camera Stack.\n");
 

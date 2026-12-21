@@ -242,6 +242,8 @@ enum msm_camera_i2c_operation {
 	MSM_CAM_WRITE = 0,
 	MSM_CAM_POLL,
 	MSM_CAM_READ,
+	/* Lenovo TAB5 (3.18 ABI): GalaxyCore GC5025 OTP read sequence */
+	MSM_CAM_READ_GC5025,
 };
 
 struct msm_sensor_i2c_sync_params {
