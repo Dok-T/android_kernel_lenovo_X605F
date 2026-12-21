@@ -4,7 +4,7 @@ name: X605F kernel 4.19
 # and a build of the 4.19 branch updates the latest-4.19 prerelease. Not tested on the tablet.
 on:
   push:
-    branches: ['4.19', 'port/**']
+    branches: ['4.19']
     paths-ignore:
       - '**.md'
       - 'docs/**'
