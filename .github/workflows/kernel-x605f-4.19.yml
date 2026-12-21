@@ -44,7 +44,7 @@ jobs:
           make O=out vendor/x605f_defconfig
           scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/x605f-peripherals.config
           make O=out olddefconfig
-          grep -E '^CONFIG_(DEFAULT_IOSCHED|USB_SIERRA_NET|CRYPTO_CRC32_ARM64_CE|PRONTO_WLAN|THINLTO|LTO_CLANG|ZRAM_DEFAULT_LZ4|TOUCHSCREEN_FTS_FT8201|MACH_LENOVO_X605F|ION_LEGACY|QCOM_KGSL|SCHED_WALT|CPU_FREQ_GOV_SCHEDUTIL|SXT316|INPUT_SXT316|MSM_DWC3|USB_DWC3_MSM|QPNP_SMBCHARGER|FB_MSM_MDSS|EXFAT_FS|HFSPLUS_FS|HFS_FS|ZRAM|CRYPTO_LZ4|SECURITY_SELINUX|UNMAP_KERNEL_AT_EL0)=' out/.config
+          grep -E '^CONFIG_(MSMB_CAMERA_LEGACY_DEFAULT|CAMERA_TAB5_M10|QPNP_FG|THERMAL_TSENS|DEFAULT_IOSCHED|USB_SIERRA_NET|CRYPTO_CRC32_ARM64_CE|PRONTO_WLAN|THINLTO|LTO_CLANG|ZRAM_DEFAULT_LZ4|TOUCHSCREEN_FTS_FT8201|MACH_LENOVO_X605F|ION_LEGACY|QCOM_KGSL|SCHED_WALT|CPU_FREQ_GOV_SCHEDUTIL|SXT316|INPUT_SXT316|MSM_DWC3|USB_DWC3_MSM|QPNP_SMBCHARGER|FB_MSM_MDSS|EXFAT_FS|HFSPLUS_FS|HFS_FS|ZRAM|CRYPTO_LZ4|SECURITY_SELINUX|UNMAP_KERNEL_AT_EL0)=' out/.config
           for opt in MACH_LENOVO_X605F TOUCHSCREEN_FTS_FT8201 FB_MSM_MDSS ZRAM_DEFAULT_LZ4 THINLTO LTO_CLANG; do
             grep -Fxq "CONFIG_$opt=y" out/.config || { echo "Missing CONFIG_$opt"; exit 1; }
           done
@@ -57,6 +57,19 @@ jobs:
           make O=out vendor/qcom/sda450-x605f-oc.dtb
           oc=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f-oc.dtb
           test -s "$oc" && ! cmp -s "$dtb" "$oc" || exit 1
+          charger=/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,qpnp-smbcharger
+          cpu=/soc/qcom,cpu-clock-8953@b116000
+          gpu=/soc/qcom,kgsl-3d0@1c00000/qcom,gpu-pwrlevels/qcom,gpu-pwrlevel@0
+          check_board() {
+            local tree="$1" max_cpu="$2" max_gpu="$3" rates
+            test "$(fdtget -t u "$tree" "$charger" qcom,jeita-temp-hard-limit)" = 1
+            rates=$(fdtget -t u "$tree" "$cpu" qcom,speed6-bin-v0-cl)
+            test "$(awk '{print $(NF-1)}' <<< "$rates")" = "$max_cpu"
+            test "$(fdtget -t u "$tree" "$gpu" qcom,gpu-freq)" = "$max_gpu"
+            echo "Verified $tree: JEITA hard limit, CPU bin 6 $max_cpu Hz, GPU $max_gpu Hz"
+          }
+          check_board "$dtb" 1804800000 600000000
+          check_board "$oc" 2016000000 650000000
           rm -f "$oc"
           make O=out -j"$(nproc)" Image.gz-dtb modules
           test -s out/arch/arm64/boot/Image.gz-dtb
@@ -92,7 +105,7 @@ jobs:
           {
             echo "TB-X605F kernel 4.19, build $GITHUB_RUN_NUMBER (commit ${GITHUB_SHA::9}): $(git log -1 --pretty=%s)"
             echo
-            echo "Experimental port, never booted on the tablet. Stock Pie blobs were made for the 3.18 kernel: display, camera, audio or Wi-Fi may not work."
+            echo "Experimental port, never booted on the tablet. Charging and thermal behavior are unvalidated. Stock Pie blobs were made for the 3.18 kernel: display, camera, audio or Wi-Fi may not work."
             echo
             echo "- \`Image.gz-dtb\`: kernel with the X605F DTB only (vendor/x605f_defconfig + x605f-peripherals.config)"
             echo "- \`sda450-x605f.dtb\`, \`modules.tar.gz\`, \`kernel.config\`, \`build.log\`, \`release.txt\`, \`SHA256SUMS\`"

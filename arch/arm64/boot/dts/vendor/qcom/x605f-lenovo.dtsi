@@ -127,7 +127,10 @@
 	qcom,dc-psy-type = "Mains";
 	qcom,dc-psy-ma = <1500>;
 	qcom,fastchg-current-ma = <2400>;
-	qcom,jeita-temp-hard-limit = <0>;
+	/* The 3.18 board disabled the hard limit in conjunction with
+	 * Lenovo SW_JEITA. The 4.19 charger lacks that replacement.
+	 */
+	qcom,jeita-temp-hard-limit = <1>;
 };
 
 &qpnp_fg {
