@@ -23,9 +23,8 @@
 #include <asoc/msm-cdc-pinctrl.h>
 #include "msm8952.h"
 #include "msm-pcm-voice-v2.h"
-#if IS_ENABLED(CONFIG_MACH_XIAOMI_MSM8953)
+/* mach.h provides inline stubs when CONFIG_MACH_XIAOMI_MSM8953 is off. */
 #include <xiaomi-msm8953/mach.h>
-#endif
 #include "spk_ext_pa_mtp.h"
 
 #define DRV_NAME "msm8952-asoc-wcd"
@@ -377,6 +376,262 @@ done:
 	return ret;
 }
 
+/*
+ * Lenovo TAB5 M10 (TB-X605F/L) speaker path, ported from the Lenovo 3.18
+ * GPL release (original work by Wind Mobi for Lenovo).
+ *
+ * The HPH outputs of the analog codec feed both the headphone jack and
+ * two (up to four on other TAB5 models) one-wire class-D speaker
+ * amplifiers. An SGM3712 analog switch, controlled by "qcom,msm-sgm3712-in",
+ * connects the HPH lines to the jack. The amplifiers are put in mode 3 by a
+ * train of three rising edges on their enable line.
+ *
+ * The code is only active when "qcom,msm-spk-ext-pa1" is present in the
+ * sound node.
+ */
+#define LNV_TAB5_MAX_PA		4
+
+struct lnv_tab5_audio {
+	bool present;
+	int num_pa;
+	int pa_gpio[LNV_TAB5_MAX_PA];
+	int sw_en_gpio;
+	int sw_in_gpio;
+	int speaker_sel;	/* 0: all amplifiers, n: amplifier n only */
+	int cqa_sel;		/* factory test: keep only amplifier n on */
+	int mmi_sel;		/* factory test: direct amplifier control */
+};
+
+static struct lnv_tab5_audio lnv_tab5;
+
+static void lnv_tab5_pa_set_mode3(int gpio)
+{
+	unsigned long flags;
+
+	gpio_set_value(gpio, 0);
+	msleep(20);
+	/* The amplifier counts rising edges; keep the train short. */
+	local_irq_save(flags);
+	gpio_set_value(gpio, 1);
+	udelay(2);
+	gpio_set_value(gpio, 0);
+	udelay(2);
+	gpio_set_value(gpio, 1);
+	udelay(2);
+	gpio_set_value(gpio, 0);
+	udelay(2);
+	gpio_set_value(gpio, 1);
+	local_irq_restore(flags);
+}
+
+static void lnv_tab5_pa_select(int sel)
+{
+	int i;
+
+	for (i = 0; i < lnv_tab5.num_pa; i++)
+		gpio_set_value(lnv_tab5.pa_gpio[i], !sel || sel == i + 1);
+}
+
+static int lnv_tab5_spk_ext_pa(int enable, bool headphone)
+{
+	int i;
+
+	pr_debug("%s: enable %d headphone %d\n", __func__, enable, headphone);
+	if (enable) {
+		if (gpio_is_valid(lnv_tab5.sw_in_gpio))
+			gpio_set_value(lnv_tab5.sw_in_gpio, headphone);
+		for (i = 0; i < lnv_tab5.num_pa; i++)
+			if (!lnv_tab5.speaker_sel ||
+			    lnv_tab5.speaker_sel == i + 1)
+				lnv_tab5_pa_set_mode3(lnv_tab5.pa_gpio[i]);
+		if (lnv_tab5.cqa_sel > 0 && lnv_tab5.cqa_sel <= lnv_tab5.num_pa)
+			lnv_tab5_pa_select(lnv_tab5.cqa_sel);
+	} else {
+		lnv_tab5.speaker_sel = 0;
+		if (gpio_is_valid(lnv_tab5.sw_in_gpio))
+			gpio_set_value(lnv_tab5.sw_in_gpio, 1);
+		for (i = 0; i < lnv_tab5.num_pa; i++)
+			gpio_set_value(lnv_tab5.pa_gpio[i], 0);
+	}
+	return 0;
+}
+
+static int lnv_tab5_hp_event(struct snd_soc_dapm_widget *w,
+			     struct snd_kcontrol *kcontrol, int event)
+{
+	switch (event) {
+	case SND_SOC_DAPM_POST_PMU:
+		return lnv_tab5_spk_ext_pa(1, true);
+	case SND_SOC_DAPM_PRE_PMD:
+		return lnv_tab5_spk_ext_pa(0, false);
+	}
+	return 0;
+}
+
+static const char * const lnv_tab5_hp_text[] = {"Off", "On"};
+static SOC_ENUM_SINGLE_VIRT_DECL(lnv_tab5_hp_enum, lnv_tab5_hp_text);
+static const struct snd_kcontrol_new lnv_tab5_hp_mux =
+	SOC_DAPM_ENUM("HP Switch Mux", lnv_tab5_hp_enum);
+
+/* Same widget and control names as the Lenovo 3.18 codec driver. */
+static const struct snd_soc_dapm_widget lnv_tab5_dapm_widgets[] = {
+	SND_SOC_DAPM_MUX("HP Switch", SND_SOC_NOPM, 0, 0, &lnv_tab5_hp_mux),
+	SND_SOC_DAPM_SPK("En HP", lnv_tab5_hp_event),
+};
+
+static const struct snd_soc_dapm_route lnv_tab5_dapm_routes[] = {
+	{"En HP", NULL, "HP Switch"},
+	{"HP Switch", "On", "HPHL PA"},
+	{"HP Switch", "On", "HPHR PA"},
+};
+
+static int lnv_tab5_add_dapm(struct snd_soc_dapm_context *dapm)
+{
+	int ret;
+
+	if (!lnv_tab5.present)
+		return 0;
+	ret = snd_soc_dapm_new_controls(dapm, lnv_tab5_dapm_widgets,
+					ARRAY_SIZE(lnv_tab5_dapm_widgets));
+	if (ret)
+		return ret;
+	ret = snd_soc_dapm_add_routes(dapm, lnv_tab5_dapm_routes,
+				      ARRAY_SIZE(lnv_tab5_dapm_routes));
+	snd_soc_dapm_ignore_suspend(dapm, "En HP");
+	return ret;
+}
+
+static ssize_t lnv_tab5_show_int(char *buf, int val)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", val);
+}
+
+static ssize_t wind_speaker_switch_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return lnv_tab5_show_int(buf, lnv_tab5.speaker_sel);
+}
+
+static ssize_t wind_speaker_switch_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t size)
+{
+	int val, ret = kstrtoint(buf, 0, &val);
+
+	if (ret)
+		return ret;
+	lnv_tab5.speaker_sel = val;
+	return size;
+}
+static DEVICE_ATTR_RW(wind_speaker_switch);
+
+static ssize_t cqatest_switch_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return lnv_tab5_show_int(buf, lnv_tab5.cqa_sel);
+}
+
+static ssize_t cqatest_switch_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t size)
+{
+	int val, ret = kstrtoint(buf, 0, &val);
+
+	if (ret)
+		return ret;
+	lnv_tab5.cqa_sel = val;
+	return size;
+}
+static DEVICE_ATTR_RW(cqatest_switch);
+
+static ssize_t wind_mmitest_spk_switch_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return lnv_tab5_show_int(buf, lnv_tab5.mmi_sel);
+}
+
+static ssize_t wind_mmitest_spk_switch_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t size)
+{
+	int val, ret = kstrtoint(buf, 0, &val);
+
+	if (ret)
+		return ret;
+	if (val < 0 || val > lnv_tab5.num_pa)
+		return -EINVAL;
+	lnv_tab5.mmi_sel = val;
+	lnv_tab5_pa_select(val);
+	return size;
+}
+static DEVICE_ATTR_RW(wind_mmitest_spk_switch);
+
+static struct attribute *lnv_tab5_attrs[] = {
+	&dev_attr_wind_speaker_switch.attr,
+	&dev_attr_cqatest_switch.attr,
+	&dev_attr_wind_mmitest_spk_switch.attr,
+	NULL,
+};
+
+static const struct attribute_group lnv_tab5_attr_group = {
+	.attrs = lnv_tab5_attrs,
+};
+
+static int lnv_tab5_request_out(struct device *dev, const char *prop,
+				int value, int *gpio)
+{
+	int ret;
+
+	*gpio = of_get_named_gpio(dev->of_node, prop, 0);
+	if (!gpio_is_valid(*gpio))
+		return -ENOENT;
+	ret = devm_gpio_request_one(dev, *gpio,
+			value ? GPIOF_OUT_INIT_HIGH : GPIOF_OUT_INIT_LOW, prop);
+	if (ret) {
+		dev_err(dev, "%s: cannot request %s: %d\n", __func__, prop, ret);
+		*gpio = -EINVAL;
+	}
+	return ret;
+}
+
+static void lnv_tab5_audio_probe(struct platform_device *pdev)
+{
+	static const char * const pa_props[LNV_TAB5_MAX_PA] = {
+		"qcom,msm-spk-ext-pa1", "qcom,msm-spk-ext-pa2",
+		"qcom,msm-spk-ext-pa3", "qcom,msm-spk-ext-pa4",
+	};
+	struct device *dev = &pdev->dev;
+	int i, gpio;
+
+	lnv_tab5.sw_en_gpio = -EINVAL;
+	lnv_tab5.sw_in_gpio = -EINVAL;
+	if (!of_find_property(dev->of_node, pa_props[0], NULL))
+		return;
+
+	for (i = 0; i < LNV_TAB5_MAX_PA; i++) {
+		if (lnv_tab5_request_out(dev, pa_props[i], 0, &gpio))
+			break;
+		lnv_tab5.pa_gpio[lnv_tab5.num_pa++] = gpio;
+	}
+	if (!lnv_tab5.num_pa)
+		return;
+
+	lnv_tab5_request_out(dev, "qcom,msm-sgm3712-en", 1,
+			     &lnv_tab5.sw_en_gpio);
+	lnv_tab5_request_out(dev, "qcom,msm-sgm3712-in", 1,
+			     &lnv_tab5.sw_in_gpio);
+	if (devm_device_add_group(dev, &lnv_tab5_attr_group))
+		dev_warn(dev, "%s: cannot create sysfs nodes\n", __func__);
+
+	/* Headset settings from the Lenovo 3.18 machine driver. */
+	mbhc_cfg.detect_extn_cable = false;
+	mbhc_cfg.key_code[1] = KEY_VOLUMEUP;
+	mbhc_cfg.key_code[2] = KEY_VOLUMEDOWN;
+	mbhc_cfg.key_code[3] = 0;
+	mbhc_cfg.linein_th = 17000;
+
+	lnv_tab5.present = true;
+	dev_info(dev, "%s: %d speaker amplifier(s)\n", __func__,
+		 lnv_tab5.num_pa);
+}
+
 int is_ext_spk_gpio_support(struct platform_device *pdev,
 			struct msm_asoc_mach_data *pdata)
 {
@@ -422,6 +677,9 @@ static int enable_spk_ext_pa(struct snd_soc_component *component, int enable)
 #if IS_ENABLED(CONFIG_MACH_XIAOMI_TIFFANY)
 	int is_tiffany = (mach == XIAOMI_MSM8953_MACH_TIFFANY);
 #endif
+
+	if (lnv_tab5.present)
+		return lnv_tab5_spk_ext_pa(enable, false);
 
 	if (!gpio_is_valid(pdata->spk_ext_pa_gpio)) {
 		pr_err("%s: Invalid gpio: %d\n", __func__,
@@ -1673,6 +1931,16 @@ static void *def_msm8952_wcd_mbhc_cal(void)
 	btn_low[4] = 500;
 	btn_high[4] = 500;
 
+	if (lnv_tab5.present) {
+		/* Lenovo TAB5: media, volume up, volume down */
+		btn_low[1] = 225;
+		btn_high[1] = 225;
+		btn_low[2] = 450;
+		btn_high[2] = 450;
+		btn_low[3] = 500;
+		btn_high[3] = 500;
+	}
+
 #if IS_ENABLED(CONFIG_MACH_XIAOMI_MSM8953)
 	switch (xiaomi_msm8953_mach_get()) {
 		case XIAOMI_MSM8953_MACH_ROSY:
@@ -1759,6 +2027,10 @@ static int msm_audrx_init(struct snd_soc_pcm_runtime *rtd)
 
 	snd_soc_dapm_new_controls(dapm, msm8952_dapm_widgets,
 			ARRAY_SIZE(msm8952_dapm_widgets));
+	ret = lnv_tab5_add_dapm(dapm);
+	if (ret)
+		pr_err("%s: Lenovo TAB5 speaker routes failed: %d\n",
+			__func__, ret);
 
 	snd_soc_dapm_ignore_suspend(dapm, "Handset Mic");
 	snd_soc_dapm_ignore_suspend(dapm, "Headset Mic");
@@ -3704,6 +3976,7 @@ parse_mclk_freq:
 	if (ret < 0)
 		pr_err("%s:  doesn't support external speaker pa\n",
 				__func__);
+	lnv_tab5_audio_probe(pdev);
 
 	pdata->comp_gpio_p = of_parse_phandle(pdev->dev.of_node,
 					"qcom,cdc-comp-gpios", 0);
