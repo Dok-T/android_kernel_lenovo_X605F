@@ -16,9 +16,8 @@
 #include "mdss_panel.h"
 #include "mdss_dsi_cmd.h"
 #include "mdss_dsi_clk.h"
-#if IS_ENABLED(CONFIG_MACH_XIAOMI_MSM8953)
+/* stubs return XIAOMI_MSM8953_MACH_UNKNOWN on other boards */
 #include <xiaomi-msm8953/mach.h>
-#endif
 
 #define MMSS_SERDES_BASE_PHY 0x04f01000 /* mmss (De)Serializer CFG */
 

@@ -13,9 +13,8 @@
 #include <linux/sched.h>
 #include <uapi/linux/sched/types.h>
 #include <linux/msm-bus.h>
-#if IS_ENABLED(CONFIG_MACH_XIAOMI_MSM8953)
+/* stubs return XIAOMI_MSM8953_MACH_UNKNOWN on other boards */
 #include <xiaomi-msm8953/mach.h>
-#endif
 
 #include "mdss.h"
 #include "mdss_dsi.h"

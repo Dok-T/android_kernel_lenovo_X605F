@@ -37,9 +37,8 @@
 #include <linux/string_helpers.h>
 #include <linux/alarmtimer.h>
 #include <linux/qpnp/qpnp-revid.h>
-#if IS_ENABLED(CONFIG_MACH_XIAOMI_MSM8953)
+/* stubs return XIAOMI_MSM8953_MACH_UNKNOWN on other boards */
 #include <xiaomi-msm8953/mach.h>
-#endif
 
 /* Register offsets */
 

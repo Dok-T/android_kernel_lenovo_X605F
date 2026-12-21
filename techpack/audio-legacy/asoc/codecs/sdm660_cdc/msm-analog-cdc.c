@@ -26,9 +26,8 @@
 #include "msm-analog-cdc-regmap.h"
 #include <asoc/wcd-mbhc-v2-api.h>
 #include "../../msm8952.h"
-#if IS_ENABLED(CONFIG_MACH_XIAOMI_MSM8953)
+/* stubs return XIAOMI_MSM8953_MACH_UNKNOWN on other boards */
 #include <xiaomi-msm8953/mach.h>
-#endif
 #if IS_ENABLED(CONFIG_MACH_XIAOMI_YSL)
 #include <linux/gpio.h>
 #include "../../spk_ext_pa_mtp.h"

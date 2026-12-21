@@ -19,9 +19,8 @@
 #include "msm_flash.h"
 #include "msm_camera_dt_util.h"
 #include "msm_cci.h"
-#if IS_ENABLED(CONFIG_MACH_XIAOMI_MSM8953)
+/* stubs return XIAOMI_MSM8953_MACH_UNKNOWN on other boards */
 #include <xiaomi-msm8953/mach.h>
-#endif
 
 #undef CDBG
 #define CDBG(fmt, args...) pr_debug(fmt, ##args)
