@@ -12,6 +12,14 @@ menuconfig INPUT_MISC
 
 if INPUT_MISC
 
+config INPUT_SXT316
+	tristate "ABOV A96T316 (sxT316) Wi-Fi SAR proximity sensor"
+	depends on I2C && OF
+	help
+	  Capacitive SAR proximity sensor used by the Lenovo TAB5
+	  (TB-X605F) to lower Wi-Fi transmit power near the body.
+	  Reports KEY_SAR_WIFI_CS events and exposes /sys/class/sar.
+
 config INPUT_88PM860X_ONKEY
 	tristate "88PM860x ONKEY support"
 	depends on MFD_88PM860X
