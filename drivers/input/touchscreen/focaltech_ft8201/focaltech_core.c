@@ -32,6 +32,7 @@
 * Included header files
 *****************************************************************************/
 #include "focaltech_core.h"
+#include <linux/input/focaltech_ft8201.h>
 #if defined(CONFIG_FB)
 #include <linux/notifier.h>
 #include <linux/fb.h>
@@ -62,6 +63,42 @@ extern u8 ctp_fw_version;
 
 int charge_flag = 0;  //sunjingtao@wind-mobi.com add at 20180801
 int headset_flag = 0;//sunjingtao@wind-mobi.com add at 20180801
+
+/*
+ * 4.19 port: the 3.18 display and audio drivers wrote fts_data,
+ * gesture_enable and headset_flag directly. They now go through
+ * <linux/input/focaltech_ft8201.h>.
+ */
+extern unsigned int gesture_enable;
+
+void fts_ft8201_panel_reset_step(int step, unsigned int delay_us)
+{
+    if (!fts_data || !fts_data->pdata ||
+        !gpio_is_valid(fts_data->pdata->reset_gpio))
+        return;
+
+    /* Same order as the Lenovo mdss_dsi_panel_reset() change of 20180730 */
+    if (step == 1) {
+        gpio_direction_output(fts_data->pdata->reset_gpio, 0);
+        usleep_range(delay_us, delay_us);
+    } else if (step == 3) {
+        gpio_direction_output(fts_data->pdata->reset_gpio, 1);
+        usleep_range(delay_us, delay_us);
+    }
+}
+EXPORT_SYMBOL(fts_ft8201_panel_reset_step);
+
+bool fts_ft8201_gesture_keeps_power(void)
+{
+    return gesture_enable == 1;
+}
+EXPORT_SYMBOL(fts_ft8201_gesture_keeps_power);
+
+void fts_ft8201_headset_notify(bool plugged)
+{
+    headset_flag = plugged ? 1 : 0;
+}
+EXPORT_SYMBOL(fts_ft8201_headset_notify);
 
 
 

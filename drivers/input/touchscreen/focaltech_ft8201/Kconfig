@@ -1,16 +1,28 @@
 #
-# Focaltech Touchscreen driver configuration
+# Lenovo FocalTech FT8201 (in-cell TDDI) touchscreen driver
+# Ported from the Lenovo TB-X605F 3.18 GPL release (FocalTech V2.2).
 #
 
-config TOUCHSCREEN_FTS
-        bool "Focaltech Touchscreen"
-		depends on I2C
-		default y
-		help
-		  Say Y here if you have Focaltech touch panel.
-		  If unsure, say N.
+config TOUCHSCREEN_FTS_FT8201
+	bool "FocalTech FT8201 touchscreen (Lenovo TB-X605/TB-X705)"
+	depends on I2C && INPUT_TOUCHSCREEN
+	depends on !TOUCHSCREEN_FTS
+	help
+	  Say Y here for the FocalTech FT8201 in-cell touch controller
+	  used with the BOE and INX FT8201 panels of the Lenovo Tab M10
+	  (TB-X605F/L) and Tab P10 (TB-X705F/L). The driver carries the
+	  Lenovo firmware images and upgrades the controller at boot when
+	  the firmware in the controller is older.
 
-config TOUCHSCREEN_FTS_DIRECTORY
-    string "Focaltech ts directory name"
-    default "focaltech_touch"
-    depends on TOUCHSCREEN_FTS
+	  It cannot be built together with TOUCHSCREEN_FTS (FocalTech
+	  V3.x driver): both export the same fts_* symbols.
+
+config TOUCHSCREEN_FTS_FT8201_M10
+	bool "Use the Tab M10 (TB-X605, TAB510L) firmware images"
+	depends on TOUCHSCREEN_FTS_FT8201
+	default y
+	help
+	  Lenovo selected the firmware with CONFIG_TP_MP_DIFF in 3.18:
+	  set for the Tab M10 (BOE TAB510L V0xae, INX V0x03),
+	  unset for the Tab P10 (BOE TAB510P V0x10, INX V0x08).
+	  Say Y for the TB-X605F.

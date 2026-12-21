@@ -213,7 +213,7 @@
  * NOTE: if FTS_GET_VENDOR_ID_NUM > 1, it's the fw corresponding with FTS_VENDOR_ID
  */
 /* modify begin by zhangchaofan@wind-mobi.com, 2018-03-23 */	  
-#ifdef CONFIG_TP_MP_DIFF
+#ifdef CONFIG_TOUCHSCREEN_FTS_FT8201_M10
 #define FTS_UPGRADE_FW_FILE                      "include/firmware/FT8201_FW_BOE_LIANXIANG_TAB510L_10.1inch_V0xae_20190424_all.i"
 #else
 #define FTS_UPGRADE_FW_FILE                      "include/firmware/FT8201_FW_BOE_LIANXIANG_TAB510P_10.1inch_V0x10_20190320_all.i"
@@ -224,7 +224,7 @@
  * if FTS_GET_VENDOR_ID_NUM >= 2, fw corrsponding with FTS_VENDOR_ID2
  * define your own fw_file, the sample one is invalid
  */
-#ifdef CONFIG_TP_MP_DIFF
+#ifdef CONFIG_TOUCHSCREEN_FTS_FT8201_M10
 #define FTS_UPGRADE_FW2_FILE                     "include/firmware/FT8201_FW_Innolux_10.1inch_P101KZDAF0_Lenovo_Achilles5plus_V0x03_D0x01_20180412_all.i"
 #else
 #define FTS_UPGRADE_FW2_FILE                     "include/firmware/FT8201_FW_Innolux_10.1inch_P101KZDAF0_Lenovo_Achilles5plus_V0x08_D0x01_20180912_all.i"
