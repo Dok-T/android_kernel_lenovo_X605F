@@ -1,0 +1,98 @@
+name: X605F kernel 4.19
+# Lenovo TB-X605F port of the 4.19 MSM8953 tree: vendor/x605f_defconfig plus the peripherals fragment,
+# Image.gz-dtb with the X605F DTB only. As the LibreHU kernels: every push builds (documentation alone does not),
+# and a build of the 4.19 branch updates the latest-4.19 prerelease. Not tested on the tablet.
+on:
+  push:
+    branches: ['4.19', 'port/**']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      ARCH: arm64
+      SUBARCH: arm64
+      LLVM: "1"
+      CROSS_COMPILE: aarch64-linux-gnu-
+      CROSS_COMPILE_ARM32: arm-linux-gnueabi-
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bc bison build-essential flex clang llvm lld libssl-dev libelf-dev \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler python3
+          clang --version | head -1
+      - name: Build Image.gz-dtb, DTB and modules
+        shell: bash
+        run: |
+          mkdir -p out dist
+          exec > >(tee build.log) 2>&1
+          make O=out vendor/x605f_defconfig
+          scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/x605f-peripherals.config
+          make O=out olddefconfig
+          make O=out -j"$(nproc)" Image.gz-dtb modules
+          dtb=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f.dtb
+          test -s out/arch/arm64/boot/Image.gz-dtb && test -s "$dtb"
+          test "$(fdtget -t u "$dtb" / qcom,msm-id)" = "351 0"
+          test "$(fdtget -t u "$dtb" / qcom,board-id)" = "8 0"
+          cp out/arch/arm64/boot/Image.gz-dtb "$dtb" dist/
+          cp out/.config dist/kernel.config
+          (cd out && find . -name '*.ko' -print0 | tar -czf ../dist/modules.tar.gz --null -T -)
+          (cd dist && sha256sum -- * > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: X605F-kernel-4.19-log
+          path: build.log
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: X605F-kernel-4.19
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Prerelease of the branch (latest-4.19)
+        if: github.ref_name == '4.19'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          TAG="latest-$BRANCH"
+          NAME="r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}"
+          printf 'version=%s\nbranch=%s\ncommit=%s\nrun=%s\ndate=%s\n' "$NAME" "$BRANCH" "$GITHUB_SHA" \
+            "$GITHUB_RUN_NUMBER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/release.txt
+          cp build.log dist/
+          {
+            echo "TB-X605F kernel 4.19, build $GITHUB_RUN_NUMBER (commit ${GITHUB_SHA::9}): $(git log -1 --pretty=%s)"
+            echo
+            echo "Experimental port, never booted on the tablet. Stock Pie blobs were made for the 3.18 kernel: display, camera, audio or Wi-Fi may not work."
+            echo
+            echo "- \`Image.gz-dtb\`: kernel with the X605F DTB only (vendor/x605f_defconfig + x605f-peripherals.config)"
+            echo "- \`sda450-x605f.dtb\`, \`modules.tar.gz\`, \`kernel.config\`, \`build.log\`, \`release.txt\`, \`SHA256SUMS\`"
+          } > notes.md
+          if gh api "repos/$GH_REPO/git/refs/tags/$TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Kernel $BRANCH $NAME" --notes-file notes.md --prerelease
+          else
+            gh release create "$TAG" --title "Kernel $BRANCH $NAME" --notes-file notes.md --prerelease --verify-tag
+          fi
+          gh release upload "$TAG" dist/* --clobber
