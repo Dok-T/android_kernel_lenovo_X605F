@@ -55,7 +55,9 @@ static int msm_get_read_mem_size
 		}
 		for (i = 0; i < eeprom_map->memory_map_size; i++) {
 			if (eeprom_map->mem_settings[i].i2c_operation ==
-				MSM_CAM_READ) {
+				MSM_CAM_READ ||
+				eeprom_map->mem_settings[i].i2c_operation ==
+				MSM_CAM_READ_GC5025) {
 				size += eeprom_map->mem_settings[i].reg_data;
 			}
 		}
@@ -325,6 +327,167 @@ ERROR:
 	return rc;
 }
 
+/*
+ * Lenovo TAB5 (TB-X605F/L, "M10") camera OTP helpers, ported from the
+ * Lenovo 3.18 GPL release (original work by Wind Mobi for Lenovo).
+ */
+
+/*
+ * GalaxyCore GC5025: the OTP is read through the sensor itself, one byte at
+ * a time (0xd4/0xd5 address, 0xf3 trigger, 0xd7 data). Userspace selects
+ * this sequence with MSM_CAM_READ_GC5025 in the eeprom memory map.
+ */
+static int msm_eeprom_read_gc5025_otp(struct msm_eeprom_ctrl_t *e_ctrl,
+	struct msm_camera_reg_settings_t *set, uint8_t *memptr)
+{
+	struct msm_camera_i2c_client *client = &e_ctrl->i2c_client;
+	uint16_t data = 0;
+	int rc, n;
+
+	client->addr_type = MSM_CAMERA_I2C_BYTE_ADDR;
+	client->i2c_func_tbl->i2c_write(client, 0xd4,
+		0x80 | ((set->reg_addr >> 8) & 0xff), set->data_type);
+	client->i2c_func_tbl->i2c_write(client, 0xd5,
+		set->reg_addr & 0xff, set->data_type);
+	client->i2c_func_tbl->i2c_write(client, 0xf3, 0x20, set->data_type);
+	if (set->reg_data != 1)
+		client->i2c_func_tbl->i2c_write(client, 0xf3, 0x88,
+			set->data_type);
+	msleep(set->delay);
+
+	for (n = 0; n < set->reg_data; n++) {
+		if (set->reg_data != 1)
+			msleep(set->delay);
+		rc = client->i2c_func_tbl->i2c_read(client, 0xd7, &data,
+			set->data_type);
+		if (rc < 0) {
+			pr_err("%s: gc5025 otp read failed\n", __func__);
+			return rc;
+		}
+		memptr[n] = (uint8_t)data;
+	}
+	return 0;
+}
+
+#ifdef CONFIG_CAMERA_TAB5_M10
+/* Hynix Hi-556 OTP read mode, as used by the Lenovo 3.18 kernel. */
+static struct msm_camera_i2c_reg_array hi556_otp_init_regs[] = {
+	{0x0e00, 0x0102}, /* tg_pmem_sckpw/sdly */
+	{0x0e02, 0x0102}, /* tg_dmem_sckpw/sdly */
+	{0x0e0c, 0x0100}, /* tg_pmem_rom_dly */
+	{0x27fe, 0xe000}, /* firmware start address-ROM */
+	{0x0b0e, 0x8600}, /* BGR enable */
+	{0x0d04, 0x0100}, /* STRB(OTP busy) output enable */
+	{0x0d02, 0x0707}, /* STRB(OTP busy) output drivability */
+	{0x0f30, 0x6e25}, /* analog PLL setting */
+	{0x0f32, 0x7067}, /* analog CLKGEN setting */
+	{0x0f02, 0x0106}, /* PLL enable */
+	{0x0a04, 0x0000}, /* MIPI disable */
+	{0x0e0a, 0x0001}, /* TG PMEM CEN enable */
+	{0x004a, 0x0100}, /* TG MCU enable */
+	{0x003e, 0x1000}, /* ROM OTP continuous W/R mode enable */
+	{0x0a00, 0x0100}, /* stream on */
+};
+
+static struct msm_camera_i2c_reg_array hi556_otp_start_regs[] = {
+	{0x0a02, 0x01, 0x0000},
+	{0x0a00, 0x00, 0x000a},
+	{0x0f02, 0x00, 0x0000},
+	{0x011a, 0x01, 0x0000},
+	{0x011b, 0x09, 0x0000},
+	{0x0d04, 0x01, 0x0000},
+	{0x0d00, 0x07, 0x0000},
+	{0x003e, 0x10, 0x0000},
+	{0x070f, 0x05, 0x0000},
+	{0x0a00, 0x01, 0x0000},
+	{0x010a, 0x04, 0x0000}, /* OTP start address, high byte */
+	{0x010b, 0x01, 0x0000}, /* OTP start address, low byte */
+	{0x0102, 0x01, 0x0000}, /* continuous read */
+};
+
+static struct msm_camera_i2c_reg_array hi556_otp_end_regs[] = {
+	{0x0a00, 0x00, 0x000a},
+	{0x003f, 0x00, 0x0000},
+	{0x0a00, 0x01, 0x0000},
+};
+
+static struct msm_camera_i2c_reg_setting hi556_otp_init = {
+	.reg_setting = hi556_otp_init_regs,
+	.size = ARRAY_SIZE(hi556_otp_init_regs),
+	.addr_type = MSM_CAMERA_I2C_WORD_ADDR,
+	.data_type = MSM_CAMERA_I2C_WORD_DATA,
+	.delay = 2,
+};
+
+static struct msm_camera_i2c_reg_setting hi556_otp_start = {
+	.reg_setting = hi556_otp_start_regs,
+	.size = ARRAY_SIZE(hi556_otp_start_regs),
+	.addr_type = MSM_CAMERA_I2C_WORD_ADDR,
+	.data_type = MSM_CAMERA_I2C_BYTE_DATA,
+	.delay = 2,
+};
+
+static struct msm_camera_i2c_reg_setting hi556_otp_end = {
+	.reg_setting = hi556_otp_end_regs,
+	.size = ARRAY_SIZE(hi556_otp_end_regs),
+	.addr_type = MSM_CAMERA_I2C_WORD_ADDR,
+	.data_type = MSM_CAMERA_I2C_BYTE_DATA,
+	.delay = 2,
+};
+
+#define HI556_SENSOR_ID		0x0556
+#define HI556_SENSOR_ID_REG	0x0f16
+#define HI556_TAB5_M10_SID	0x28	/* 7-bit CCI address of the rear sensor */
+#define HI556_TAB5_M10_OTP_LEN	0xb1
+
+/*
+ * Returns 1 when a Hi-556 answered and its OTP was copied to memptr,
+ * 0 when another sensor is fitted (normal memory map is then used),
+ * negative errno on I2C failure after the Hi-556 was detected.
+ */
+static int msm_eeprom_read_hi556_otp(struct msm_eeprom_ctrl_t *e_ctrl,
+	uint8_t *memptr, uint32_t len)
+{
+	struct msm_camera_i2c_client *client = &e_ctrl->i2c_client;
+	uint16_t sensor_id = 0;
+	uint32_t i, n = min_t(uint32_t, len, HI556_TAB5_M10_OTP_LEN);
+	int rc;
+
+	client->addr_type = MSM_CAMERA_I2C_WORD_ADDR;
+	if (client->cci_client)
+		client->cci_client->sid = HI556_TAB5_M10_SID;
+	else if (client->client)
+		client->client->addr = HI556_TAB5_M10_SID;
+
+	rc = client->i2c_func_tbl->i2c_read(client, HI556_SENSOR_ID_REG,
+		&sensor_id, MSM_CAMERA_I2C_WORD_DATA);
+	msleep(20);
+	if (rc < 0 || sensor_id != HI556_SENSOR_ID)
+		return 0;
+
+	pr_info("%s: hi556 detected, reading %u OTP bytes\n", __func__, n);
+	rc = client->i2c_func_tbl->i2c_write_table(client, &hi556_otp_init);
+	if (!rc)
+		rc = client->i2c_func_tbl->i2c_write_table(client,
+			&hi556_otp_start);
+	if (rc < 0)
+		return rc;
+
+	for (i = 0; i < n; i++) {
+		rc = client->i2c_func_tbl->i2c_read_seq(client, 0x0108,
+			&memptr[i], 1);
+		if (rc < 0)
+			return rc;
+	}
+
+	rc = client->i2c_func_tbl->i2c_write_table(client, &hi556_otp_end);
+	if (rc < 0)
+		return rc;
+	msleep(20);
+	return 1;
+}
+#endif /* CONFIG_CAMERA_TAB5_M10 */
+
 /**
   * eeprom_parse_memory_map - Parse mem map
   * @e_ctrl:	ctrl structure
@@ -351,6 +514,15 @@ static int eeprom_parse_memory_map(struct msm_eeprom_ctrl_t *e_ctrl,
 		kzalloc(e_ctrl->cal_data.num_data, GFP_KERNEL);
 	if (!e_ctrl->cal_data.mapdata)
 		return -ENOMEM;
+
+#ifdef CONFIG_CAMERA_TAB5_M10
+	rc = msm_eeprom_read_hi556_otp(e_ctrl, e_ctrl->cal_data.mapdata,
+		e_ctrl->cal_data.num_data);
+	if (rc < 0)
+		goto clean_up;
+	if (rc > 0)
+		return 0;
+#endif
 
 	memptr = e_ctrl->cal_data.mapdata;
 	for (j = 0; j < eeprom_map_array->msm_size_of_max_mappings; j++) {
@@ -413,6 +585,14 @@ static int eeprom_parse_memory_map(struct msm_eeprom_ctrl_t *e_ctrl,
 						__func__);
 					goto clean_up;
 				}
+				memptr += eeprom_map->mem_settings[i].reg_data;
+			}
+			break;
+			case MSM_CAM_READ_GC5025: {
+				rc = msm_eeprom_read_gc5025_otp(e_ctrl,
+					&eeprom_map->mem_settings[i], memptr);
+				if (rc < 0)
+					goto clean_up;
 				memptr += eeprom_map->mem_settings[i].reg_data;
 			}
 			break;
