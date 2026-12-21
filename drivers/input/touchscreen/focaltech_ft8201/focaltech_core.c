@@ -71,20 +71,31 @@ int headset_flag = 0;//sunjingtao@wind-mobi.com add at 20180801
  */
 extern unsigned int gesture_enable;
 
+/* Publish the GPIO only after successful probe, and withdraw it before
+ * remove. The display can reset independently of the I2C device lifetime.
+ */
+static DEFINE_MUTEX(fts_panel_lock);
+static int fts_panel_gpio = -1;
+
+static void fts_set_panel_gpio(int gpio)
+{
+    mutex_lock(&fts_panel_lock);
+    fts_panel_gpio = gpio;
+    mutex_unlock(&fts_panel_lock);
+}
+
 void fts_ft8201_panel_reset_step(int step, unsigned int delay_us)
 {
-    if (!fts_data || !fts_data->pdata ||
-        !gpio_is_valid(fts_data->pdata->reset_gpio))
+    if (step != 1 && step != 3)
         return;
 
-    /* Same order as the Lenovo mdss_dsi_panel_reset() change of 20180730 */
-    if (step == 1) {
-        gpio_direction_output(fts_data->pdata->reset_gpio, 0);
-        usleep_range(delay_us, delay_us);
-    } else if (step == 3) {
-        gpio_direction_output(fts_data->pdata->reset_gpio, 1);
-        usleep_range(delay_us, delay_us);
+    mutex_lock(&fts_panel_lock);
+    if (gpio_is_valid(fts_panel_gpio)) {
+        gpio_set_value_cansleep(fts_panel_gpio, step == 3);
+        if (delay_us)
+            usleep_range(delay_us, delay_us + 100);
     }
+    mutex_unlock(&fts_panel_lock);
 }
 EXPORT_SYMBOL(fts_ft8201_panel_reset_step);
 
@@ -1527,6 +1538,7 @@ static int fts_ts_probe(struct i2c_client *client, const struct i2c_device_id *i
 	tp_name = "FOCALTECH";
 #endif
 //sunjingtao@wind-mobi.com add for hardware info at 20180328 end
+    fts_set_panel_gpio(ts_data->pdata->reset_gpio);
     FTS_FUNC_EXIT();
     return 0;
 
@@ -1569,6 +1581,7 @@ static int fts_ts_remove(struct i2c_client *client)
     struct fts_ts_data *ts_data = i2c_get_clientdata(client);
 
     FTS_FUNC_ENTER();
+    fts_set_panel_gpio(-1);
 
 #if FTS_POINT_REPORT_CHECK_EN
     fts_point_report_check_exit(ts_data);

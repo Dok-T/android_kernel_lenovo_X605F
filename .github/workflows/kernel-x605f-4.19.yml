@@ -48,16 +48,19 @@ jobs:
           for opt in MACH_LENOVO_X605F TOUCHSCREEN_FTS_FT8201 FB_MSM_MDSS ZRAM_DEFAULT_LZ4 THINLTO LTO_CLANG; do
             grep -Fxq "CONFIG_$opt=y" out/.config || { echo "Missing CONFIG_$opt"; exit 1; }
           done
-          make O=out -j"$(nproc)" Image.gz-dtb modules
           dtb=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f.dtb
-          test -s out/arch/arm64/boot/Image.gz-dtb && test -s "$dtb"
+          make O=out -j"$(nproc)" dtbs
+          test -s "$dtb"
           test "$(fdtget -t u "$dtb" / qcom,msm-id)" = "351 0"
           test "$(fdtget -t u "$dtb" / qcom,board-id)" = "8 0"
           test "$(fdtget -t x "$dtb" / qcom,pmic-id)" = "10016 10011 0 0"
-          cat out/arch/arm64/boot/Image.gz "$dtb" | cmp - out/arch/arm64/boot/Image.gz-dtb
           make O=out vendor/qcom/sda450-x605f-oc.dtb
           oc=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f-oc.dtb
           test -s "$oc" && ! cmp -s "$dtb" "$oc" || exit 1
+          rm -f "$oc"
+          make O=out -j"$(nproc)" Image.gz-dtb modules
+          test -s out/arch/arm64/boot/Image.gz-dtb
+          cat out/arch/arm64/boot/Image.gz "$dtb" | cmp - out/arch/arm64/boot/Image.gz-dtb
           cp out/arch/arm64/boot/Image.gz-dtb "$dtb" dist/
           cp out/.config dist/kernel.config
           (cd out && find . -name '*.ko' -print0 | tar -czf ../dist/modules.tar.gz --null -T -)

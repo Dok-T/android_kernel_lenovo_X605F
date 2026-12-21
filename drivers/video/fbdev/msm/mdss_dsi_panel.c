@@ -6,6 +6,7 @@
 #include <linux/of.h>
 #include <linux/of_gpio.h>
 #include <linux/gpio.h>
+#include <linux/input/focaltech_ft8201.h>
 #include <linux/delay.h>
 #include <linux/slab.h>
 #ifndef CONFIG_BACKLIGHT_QCOM_SPMI_WLED
@@ -237,6 +238,13 @@ static struct dsi_cmd_desc ft8201_bl[] = {
 };
 static DEFINE_MUTEX(ft8201_bl_lock);
 
+static bool x605f_ft8201_panel(const struct mdss_panel_info *pinfo)
+{
+	return IS_ENABLED(CONFIG_MACH_LENOVO_X605F) &&
+		(!strcmp(pinfo->panel_name, "boe_ft8201_1080p_video") ||
+		 !strcmp(pinfo->panel_name, "inx_ft8201_1080p_video"));
+}
+
 static void mdss_dsi_panel_bklt_dcs(struct mdss_dsi_ctrl_pdata *ctrl, int level)
 {
 	struct dcs_cmd_req cmdreq;
@@ -251,9 +259,7 @@ static void mdss_dsi_panel_bklt_dcs(struct mdss_dsi_ctrl_pdata *ctrl, int level)
 
 	pr_debug("%s: level=%d\n", __func__, level);
 
-	ft8201 = IS_ENABLED(CONFIG_MACH_LENOVO_X605F) &&
-		(!strcmp(pinfo->panel_name, "boe_ft8201_1080p_video") ||
-		 !strcmp(pinfo->panel_name, "inx_ft8201_1080p_video"));
+	ft8201 = x605f_ft8201_panel(pinfo);
 
 	memset(&cmdreq, 0, sizeof(cmdreq));
 	if (ft8201) {
@@ -424,7 +430,9 @@ int mdss_dsi_panel_reset(struct mdss_panel_data *pdata, int enable)
     struct mdss_panel_info *pinfo = NULL;
     int i, rc = 0;
     bool is_vince = false;
+#if IS_ENABLED(CONFIG_MACH_XIAOMI_TIFFANY)
     bool is_tiffany = false;
+#endif
 
     if (pdata == NULL) {
         pr_err("%s: Invalid input data\n", __func__);
@@ -498,6 +506,8 @@ int mdss_dsi_panel_reset(struct mdss_panel_data *pdata, int enable)
                 if (pdata->panel_info.rst_seq[++i])
                     usleep_range(pinfo->rst_seq[i] * 1000,
                         pinfo->rst_seq[i] * 1000);
+                if (x605f_ft8201_panel(pinfo))
+                    fts_ft8201_panel_reset_step(i, pinfo->rst_seq[i] * 1000);
             }
 
             if (gpio_is_valid(ctrl_pdata->avdd_en_gpio)) {
@@ -567,7 +577,9 @@ int mdss_dsi_panel_reset(struct mdss_panel_data *pdata, int enable)
             mdelay(10);
         } else
 #endif
-        if (!is_vince || pullDownReset)
+        if (x605f_ft8201_panel(pinfo))
+            gpio_set_value(ctrl_pdata->rst_gpio, 1);
+        else if (!is_vince || pullDownReset)
             gpio_set_value((ctrl_pdata->rst_gpio), 0);
         gpio_free(ctrl_pdata->rst_gpio);
         if (gpio_is_valid(ctrl_pdata->lcd_mode_sel_gpio)) {

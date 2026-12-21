@@ -1330,7 +1330,7 @@ static int sxT316_probe(struct i2c_client *client, const struct i2c_device_id *i
 //+bug 271433 ,zwk.wt ,20170620,add sar sensor read i2c
 	int err = 0;
 	//unsigned char value = 0;
-	bool isForceUpdate;
+	bool isForceUpdate = false;
 
     //value = i2c_smbus_read_byte_data(client,0x03);
 	//if(value != 0xab){
@@ -1346,6 +1346,10 @@ static int sxT316_probe(struct i2c_client *client, const struct i2c_device_id *i
 	}
 	if(err == 2)
 	{
+		if (IS_ENABLED(CONFIG_MACH_LENOVO_X605F)) {
+			dev_warn(&client->dev, "SAR in bootloader mode, automatic update disabled\n");
+			return -ENODEV;
+		}
 		isForceUpdate = true;
 	}
 
@@ -1470,7 +1474,8 @@ static int sxT316_probe(struct i2c_client *client, const struct i2c_device_id *i
 		}else{
 			INIT_WORK(&this->fw_update_work, sar_update_work);
 		}
-		schedule_work(&this->fw_update_work);
+		if (!IS_ENABLED(CONFIG_MACH_LENOVO_X605F))
+			schedule_work(&this->fw_update_work);
 
         printk("sar probe Ok!!!!!\n\n");
 
