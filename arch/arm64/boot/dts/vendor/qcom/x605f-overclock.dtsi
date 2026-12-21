@@ -1,0 +1,54 @@
+/*
+ * Lenovo TB-X605F overclock, as the LibreHU AC8257 kernel does (frequency table above the stock maximum).
+ * The SDA450 of the X605F reads speed bin 6 (stock log: "Speed bin: 6 PVS Version: 0"), limited to 1804.8 MHz.
+ * Its CPR table (msm8953-regulator.dtsi) already describes 7 corners for bin 6, up to 2016 MHz with the
+ * MSM8953 voltage ceilings: the clock table gets those two corners, 1958.4 and 2016 MHz.
+ * GPU: the MSM8953 650 MHz Turbo level in place of the SDM450 600 MHz one (same Adreno 506, same corner 7).
+ * Untested on the tablet: a CPU or GPU that is not stable at these frequencies hangs or reboots.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ */
+
+&clock_cpu {
+	qcom,speed6-bin-v0-cl =
+		<          0 0>,
+		<  652800000 1>,
+		< 1036800000 2>,
+		< 1401600000 3>,
+		< 1689600000 4>,
+		< 1804800000 5>,
+		< 1958400000 6>,
+		< 2016000000 7>;
+	qcom,speed6-bin-v0-cci =
+		<          0 0>,
+		<  261120000 1>,
+		<  414720000 2>,
+		<  560640000 3>,
+		<  675840000 4>,
+		<  721920000 5>,
+		<  783360000 6>,
+		<  806400000 7>;
+};
+
+&clock_gcc_gfx {
+	compatible = "qcom,gcc-gfx-8953";
+	qcom,gfxfreq-corner =
+		<         0   0 >,
+		< 133330000   1 >,  /* Min SVS   */
+		< 216000000   2 >,  /* Low SVS   */
+		< 320000000   3 >,  /* SVS       */
+		< 400000000   4 >,  /* SVS Plus  */
+		< 510000000   5 >,  /* NOM       */
+		< 560000000   6 >,  /* Nom Plus  */
+		< 650000000   7 >;  /* Turbo     */
+};
+
+&msm_gpu {
+	qcom,gpu-pwrlevels {
+		qcom,gpu-pwrlevel@0 {
+			qcom,gpu-freq = <650000000>;
+		};
+	};
+};

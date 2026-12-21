@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Experimental only. Build vendor/qcom/sda450-x605f-oc.dtb explicitly.
+// Keep the default Image.gz-dtb at stock clocks. Do not concatenate both DTBs.
+#include "sda450-x605f.dts"
+#include "x605f-overclock.dtsi"

@@ -51,6 +51,10 @@ endif
 KBUILD_CFLAGS	+= -mgeneral-regs-only
 KBUILD_CFLAGS	+= $(compat_vdso) $(cc_has_k_constraint)
 KBUILD_CFLAGS	+= -fno-asynchronous-unwind-tables
+# LibreHU (AC8257 4.19): schedule for the in-order Cortex-A53 pipeline, and the 835769 erratum fix
+# that clang only enables by default for Android targets
+KBUILD_CFLAGS	+= $(call cc-option,-mtune=cortex-a53)
+KBUILD_CFLAGS	+= $(call cc-option,-mfix-cortex-a53-835769)
 KBUILD_CFLAGS	+= $(call cc-disable-warning, psabi)
 KBUILD_AFLAGS	+= $(compat_vdso)
 
