@@ -612,6 +612,12 @@ dtb-$(CONFIG_ARCH_SDM632) += sdm632-rumi.dtb \
 endif
 endif
 
+# Lenovo TB-X605F: its DTB only (the Qualcomm sda450-mtp DTB has the same LK IDs; several
+# reference DTBs of this tree do not build)
+ifeq ($(CONFIG_MACH_LENOVO_X605F),y)
+dtb-y := sda450-x605f.dtb
+endif
+
 always		:= $(dtb-y)
 subdir-y	:= $(dts-dirs)
 clean-files    := *.dtb *.dtbo

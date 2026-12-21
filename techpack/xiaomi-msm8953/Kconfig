@@ -3,6 +3,12 @@ config MACH_XIAOMI_MSM8953
 	help
 	  Say Y here to enable support for Xiaomi MSM8953 platform.
 
+config MACH_LENOVO_X605F
+	bool "Support for the Lenovo Tab M10 TB-X605F"
+	help
+	  Say Y here to build the MSM8953 PMIC drivers of this techpack
+	  (WLED, QPNP LEDs, Type-C, haptics) for the Lenovo TB-X605F.
+
 source "techpack/xiaomi-msm8953/mach/Kconfig"
 source "techpack/xiaomi-msm8953/pmic/Kconfig"
 source "techpack/xiaomi-msm8953/power_supply/Kconfig"

@@ -26,7 +26,12 @@ DTB_LIST := $(addsuffix .dtb,$(DTB_NAMES))
 else
 DTB_LIST := $(dtb-y)
 endif
+# With BUILD_ARM64_APPENDED_DTB_IMAGE_NAMES, append those DTBs only, not every .dtb left in the output tree
+ifneq ($(DTB_NAMES),)
+DTB_OBJS := $(addprefix $(obj)/dts/,$(DTB_LIST))
+else
 DTB_OBJS := $(shell find $(obj)/dts/ -name \*.dtb)
+endif
 
 # Add RTIC DTB to the DTB list if RTIC MPGen is enabled
 # Note, we keep this for compatibility with
