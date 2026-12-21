@@ -1,0 +1,148 @@
+/*
+ * Lenovo TB-X605F (M10) board changes over the Qualcomm SDA450 MTP device tree, ported from the
+ * Lenovo 3.18 GPL release (Wind Mobi ODM changes in msm8953_m10.dtsi, msm8953-mtp.dtsi,
+ * msm8953-pinctrl.dtsi, msm8953-regulator.dtsi, msm-pm8953.dtsi, msm-pmi8950.dtsi,
+ * msm8953-pmi8950.dtsi, msm8953-mdss-panels.dtsi and msm8953-mdss-pll.dtsi).
+ * Camera, audio, SAR sensor and USB OTG pins: x605f-peripherals.dtsi.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ */
+
+#include "dsi-panel-boe-ft8201-1080p-video.dtsi"
+#include "dsi-panel-inx-ft8201-1080p-video.dtsi"
+
+/* msm8953_m10.dtsi: larger other_ext region (stock log: 0x84500000, 35 MiB) */
+&other_ext_mem {
+	reg = <0x0 0x84500000 0x0 0x2300000>;
+};
+
+/* Display: BOE or INX FT8201 1200x1920 video panel (LK passes the one fitted), reset 61, backlight enable 16 */
+&mdss_dsi0 {
+	qcom,dsi-pref-prim-pan = <&dsi_boe_ft8201_1080_vid>;
+	qcom,platform-reset-gpio = <&tlmm 61 0>;
+	qcom,platform-bklight-en-gpio = <&tlmm 16 0>;
+};
+
+&dsi_boe_ft8201_1080_vid {
+	qcom,panel-supply-entries = <&dsi_panel_pwr_supply>;
+	qcom,mdss-dsi-pan-fps-update = "dfps_immediate_clk_mode";
+};
+
+&dsi_inx_ft8201_1080_vid {
+	qcom,panel-supply-entries = <&dsi_panel_pwr_supply>;
+	qcom,mdss-dsi-pan-fps-update = "dfps_immediate_clk_mode";
+};
+
+/* msm8953-mdss-panels.dtsi: no 2.85 V vdd supply on these panels */
+&dsi_panel_pwr_supply {
+	/delete-node/ qcom,panel-supply-entry@0;
+};
+
+/* msm8953-mdss-pll.dtsi: spread spectrum off */
+&mdss_dsi0_pll {
+	/delete-property/ qcom,dsi-pll-ssc-en;
+};
+
+&mdss_dsi1_pll {
+	/delete-property/ qcom,dsi-pll-ssc-en;
+};
+
+&mdss_dsi_active {
+	mux {
+		pins = "gpio61", "gpio16";
+	};
+	config {
+		pins = "gpio61", "gpio16";
+	};
+};
+
+&mdss_dsi_suspend {
+	mux {
+		pins = "gpio61", "gpio16";
+	};
+	config {
+		pins = "gpio61", "gpio16";
+	};
+};
+
+/* Touch: FocalTech FT8201 (in-cell, same IC as the panel) on BLSP1 QUP3 */
+&i2c_3 {
+	status = "okay";
+
+	focaltech@38 {
+		compatible = "focaltech,fts";
+		reg = <0x38>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <65 0x02>;
+		focaltech,reset-gpio = <&tlmm 64 0x01>;
+		focaltech,irq-gpio = <&tlmm 65 0x02>;
+		focaltech,max-touch-number = <10>;
+		focaltech,display-coords = <0 0 1200 1920>;
+		pinctrl-names = "pmx_ts_active", "pmx_ts_suspend", "pmx_ts_release";
+		pinctrl-0 = <&ts_int_active &ts_reset_active>;
+		pinctrl-1 = <&ts_int_suspend &ts_reset_suspend>;
+		pinctrl-2 = <&ts_release>;
+	};
+};
+
+/* msm8953-regulator.dtsi: L10 always on, L11 (microSD) at 3.3 V */
+&pm8953_l10 {
+	regulator-always-on;
+};
+
+&pm8953_l11 {
+	regulator-min-microvolt = <3300000>;
+	regulator-max-microvolt = <3300000>;
+	qcom,init-voltage = <3300000>;
+};
+
+/* microSD behind the BayHub BH201 bridge: 3.3 V core supply, Lenovo card-detect flags */
+&sdhc_2 {
+	qcom,vdd-voltage-level = <3300000 3300000>;
+	cd-gpios = <&tlmm 133 0x4>;
+};
+
+/* msm-pm8953.dtsi: power key long press resets (S2 hard reset after 6.72 s + 0.5 s) */
+&spmi_bus {
+	qcom,pm8953@0 {
+		qcom,power-on@800 {
+			qcom,pon_1 {
+				qcom,support-reset = <1>;
+				qcom,s1-timer = <6720>;
+				qcom,s2-timer = <500>;
+				qcom,s2-type = <4>;
+			};
+		};
+	};
+};
+
+/* msm-pmi8950.dtsi: Lenovo charger and fuel gauge settings */
+&qpnp_smbcharger {
+	qcom,float-voltage-mv = <4400>;
+	/delete-property/ qcom,parallel-usb-min-current-ma;
+	/delete-property/ qcom,parallel-usb-9v-min-current-ma;
+	/delete-property/ qcom,parallel-allowed-lowering-ma;
+	qcom,dc-psy-type = "Mains";
+	qcom,dc-psy-ma = <1500>;
+	qcom,fastchg-current-ma = <2400>;
+	qcom,jeita-temp-hard-limit = <0>;
+};
+
+&qpnp_fg {
+	qcom,resume-soc = <99>;
+	qcom,fg-iterm-ma = <250>;
+	qcom,fg-chg-iterm-ma = <200>;
+	qcom,fg-cutoff-voltage-mv = <3400>;
+};
+
+&wled {
+	/delete-property/ qcom,en-ext-pfet-sc-pro;
+};
+
+/* Vibrator: ERM motor, 2.8 V */
+&pmi_haptic {
+	qcom,actuator-type = <1>;
+	qcom,vmax-mv = <2800>;
+};

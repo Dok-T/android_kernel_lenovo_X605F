@@ -1,0 +1,45 @@
+/*
+ * Lenovo Tab M10 TB-X605F (SDA450 + PMI8950), from the Lenovo 3.18 GPL device tree:
+ * sda450-mtp.dts with msm8953_m10.dtsi and the -m10 panels (AndroidKernel.mk of the M10 build).
+ * LK selects this DTB by msm-id SDA450, board-id <8 0> and pmic-id, the IDs of the stock DTB.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ */
+
+/dts-v1/;
+
+#include "sda450.dtsi"
+#include "pmi8950.dtsi"
+#include "msm8953-mtp.dtsi"
+#include "msm8953-pmi8950.dtsi"
+#include "x605f-lenovo.dtsi"
+#include "x605f-peripherals.dtsi"
+
+/ {
+	model = "Qualcomm Technologies, Inc. SDA450 + PMI8950 MTP";
+	compatible = "qcom,sda450-mtp", "qcom,sda450", "qcom,mtp";
+	qcom,board-id = <8 0>;
+	qcom,pmic-id = <0x010016 0x010011 0x0 0x0>;
+};
+
+/ {
+	mtp_batterydata: qcom,battery-data {
+		qcom,batt-id-range-pct = <15>;
+		#include "x605f-batterydata-itech.dtsi"
+		#include "x605f-batterydata-ascent.dtsi"
+	};
+};
+
+&qpnp_fg {
+	qcom,battery-data = <&mtp_batterydata>;
+};
+
+&qpnp_smbcharger {
+	qcom,battery-data = <&mtp_batterydata>;
+	qcom,chg-led-sw-controls;
+	qcom,chg-led-support;
+	qcom,external-typec;
+	qcom,typec-psy-name = "typec";
+};

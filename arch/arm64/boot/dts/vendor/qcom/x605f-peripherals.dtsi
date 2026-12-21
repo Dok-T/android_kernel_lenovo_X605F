@@ -1,0 +1,55 @@
+/*
+ * Lenovo TB-X605F peripherals over the Qualcomm SDA450 MTP device tree, ported from the Lenovo 3.18 GPL
+ * release (msm8953-mtp.dtsi, msm8953-pinctrl.dtsi, msm8953-audio-mtp.dtsi, msm8953-pmi8950.dtsi, msm8953_m10.dtsi).
+ * Only the parts seen on the unit: the SX9310, SX9320 and LTE T316 SAR sensors do not answer (stock log), and
+ * the WSA881x amplifier is absent. Camera sensors and the speaker path: see X605F-4.19-PERIPHERALS.md.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ */
+
+/* Wi-Fi SAR sensor ABOV A96T316 (drivers/input/misc/sxt316.c) on BLSP2 QUP1, in place of the MTP NFC */
+&i2c_5 {
+	/delete-node/ nq@28;
+
+	abov_t316@20 {
+		compatible = "abov,sxT316";
+		reg = <0x20>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <131 0x08>;
+		interrupt-names = "abov_irq";
+		pinctrl-names = "nirq_gpio";
+		pinctrl-0 = <&x605f_sar_irq_default>;
+		above,irq-gpio = <&tlmm 131 0x08>;
+	};
+};
+
+&tlmm {
+	x605f_sar_irq_default: x605f_sar_irq_default {
+		mux {
+			pins = "gpio131";
+			function = "gpio";
+		};
+		config {
+			pins = "gpio131";
+			drive-strength = <2>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+};
+
+/* USB: no VBUS from the PMI8950 OTG regulator; Lenovo OTG, Type-C and pogo GPIOs (dwc3-msm) */
+&usb3 {
+	/delete-property/ vbus_dwc3-supply;
+	msmdwc,typec_en_pin = <&tlmm 13 0>;
+	msmdwc,boost_en_pin = <&tlmm 12 0>;
+	msmdwc,otg_flag_pin = <&tlmm 20 0>;
+	msmdwc,pogo_en_pin = <&tlmm 45 0>;
+};
+
+/* Audio: external headset micbias (msm8953-audio-mtp.dtsi) */
+&int_codec {
+	qcom,msm-hs-micbias-type = "external";
+};
