@@ -6,15 +6,23 @@ on:
         type: choice
         options: [m10_msmcortex_defconfig, m10_msmcortex-perf_defconfig]
         default: m10_msmcortex_defconfig
+  # Every push builds, as the LibreHU kernels do; documentation alone does not.
   push:
     branches: [main, official-3.18.120, lineage-16.0]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
 permissions:
   contents: read
+concurrency:
+  group: build-${{ github.ref_name }}
+  cancel-in-progress: true
 jobs:
   kernel:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')
     runs-on: ubuntu-22.04
     timeout-minutes: 60
+    permissions:
+      contents: write
     env:
       ARCH: arm64
       CROSS_COMPILE: aarch64-linux-android-
@@ -54,3 +62,37 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 14
+      - name: Prerelease of the branch (latest-<branch>)
+        # As LibreHU: every push, and a manual run with the default defconfig
+        if: github.event_name == 'push' || inputs.defconfig == 'm10_msmcortex_defconfig'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          TAG="latest-$BRANCH"
+          NAME="r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}"
+          printf 'version=%s\nbranch=%s\ncommit=%s\nrun=%s\ndefconfig=%s\ndate=%s\n' "$NAME" "$BRANCH" "$GITHUB_SHA" \
+            "$GITHUB_RUN_NUMBER" "$DEFCONFIG" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/release.txt
+          cp build.log dist/
+          {
+            echo "TB-X605F kernel 3.18.120, branch \`$BRANCH\`, build $GITHUB_RUN_NUMBER (commit ${GITHUB_SHA::9}): $(git log -1 --pretty=%s)"
+            echo
+            echo "Experimental, not tested on the tablet. Not a flashable boot image: LineageOS builds its kernel from this source, TWRP uses the TeamWin prebuilt kernel."
+            echo
+            echo "- \`Image.gz-dtb\`: kernel with the device trees appended ($DEFCONFIG)"
+            echo "- \`modules.tar.gz\`: kernel modules"
+            echo "- \`kernel.config\`, \`build.log\`, \`release.txt\`, \`SHA256SUMS\` (Image.gz-dtb, kernel.config, modules.tar.gz)"
+          } > notes.md
+          # Tag moved to the commit built (git tag -f + git push -f at LibreHU), through the API: no Git credentials kept
+          if gh api "repos/$GH_REPO/git/refs/tags/$TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Kernel $BRANCH $NAME" --notes-file notes.md --prerelease
+          else
+            gh release create "$TAG" --title "Kernel $BRANCH $NAME" --notes-file notes.md --prerelease --verify-tag
+          fi
+          gh release upload "$TAG" dist/* --clobber
