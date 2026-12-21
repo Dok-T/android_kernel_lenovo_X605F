@@ -44,11 +44,20 @@ jobs:
           make O=out vendor/x605f_defconfig
           scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/x605f-peripherals.config
           make O=out olddefconfig
+          grep -E '^CONFIG_(DEFAULT_IOSCHED|USB_SIERRA_NET|CRYPTO_CRC32_ARM64_CE|PRONTO_WLAN|THINLTO|LTO_CLANG|ZRAM_DEFAULT_LZ4|TOUCHSCREEN_FTS_FT8201|MACH_LENOVO_X605F|ION_LEGACY|QCOM_KGSL|SCHED_WALT|CPU_FREQ_GOV_SCHEDUTIL|SXT316|INPUT_SXT316|MSM_DWC3|USB_DWC3_MSM|QPNP_SMBCHARGER|FB_MSM_MDSS|EXFAT_FS|HFSPLUS_FS|HFS_FS|ZRAM|CRYPTO_LZ4|SECURITY_SELINUX|UNMAP_KERNEL_AT_EL0)=' out/.config
+          for opt in MACH_LENOVO_X605F TOUCHSCREEN_FTS_FT8201 FB_MSM_MDSS ZRAM_DEFAULT_LZ4 THINLTO LTO_CLANG; do
+            grep -Fxq "CONFIG_$opt=y" out/.config || { echo "Missing CONFIG_$opt"; exit 1; }
+          done
           make O=out -j"$(nproc)" Image.gz-dtb modules
           dtb=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f.dtb
           test -s out/arch/arm64/boot/Image.gz-dtb && test -s "$dtb"
           test "$(fdtget -t u "$dtb" / qcom,msm-id)" = "351 0"
           test "$(fdtget -t u "$dtb" / qcom,board-id)" = "8 0"
+          test "$(fdtget -t x "$dtb" / qcom,pmic-id)" = "10016 10011 0 0"
+          cat out/arch/arm64/boot/Image.gz "$dtb" | cmp - out/arch/arm64/boot/Image.gz-dtb
+          make O=out vendor/qcom/sda450-x605f-oc.dtb
+          oc=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f-oc.dtb
+          test -s "$oc" && ! cmp -s "$dtb" "$oc" || exit 1
           cp out/arch/arm64/boot/Image.gz-dtb "$dtb" dist/
           cp out/.config dist/kernel.config
           (cd out && find . -name '*.ko' -print0 | tar -czf ../dist/modules.tar.gz --null -T -)

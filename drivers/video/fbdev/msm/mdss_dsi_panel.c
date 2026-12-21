@@ -226,10 +226,22 @@ static struct dsi_cmd_desc backlight_cmd = {
 	led_pwm1
 };
 
+/* Lenovo FT8201 uses a banked 12-bit brightness register, not DCS 0x51. */
+static char ft8201_bank[] = { 0x50, 0x5a, 0x23 };
+static char ft8201_pwm[] = { 0x90, 0x00, 0x00 };
+static char ft8201_exit[] = { 0x50, 0x00 };
+static struct dsi_cmd_desc ft8201_bl[] = {
+	{{DTYPE_DCS_LWRITE, 1, 0, 0, 1, sizeof(ft8201_bank)}, ft8201_bank},
+	{{DTYPE_DCS_LWRITE, 1, 0, 0, 1, sizeof(ft8201_pwm)}, ft8201_pwm},
+	{{DTYPE_DCS_WRITE1, 1, 0, 0, 1, sizeof(ft8201_exit)}, ft8201_exit},
+};
+static DEFINE_MUTEX(ft8201_bl_lock);
+
 static void mdss_dsi_panel_bklt_dcs(struct mdss_dsi_ctrl_pdata *ctrl, int level)
 {
 	struct dcs_cmd_req cmdreq;
 	struct mdss_panel_info *pinfo;
+	bool ft8201;
 
 	pinfo = &(ctrl->panel_data.panel_info);
 	if (pinfo->dcs_cmd_by_left) {
@@ -239,11 +251,23 @@ static void mdss_dsi_panel_bklt_dcs(struct mdss_dsi_ctrl_pdata *ctrl, int level)
 
 	pr_debug("%s: level=%d\n", __func__, level);
 
-	led_pwm1[1] = (unsigned char)level;
+	ft8201 = IS_ENABLED(CONFIG_MACH_LENOVO_X605F) &&
+		(!strcmp(pinfo->panel_name, "boe_ft8201_1080p_video") ||
+		 !strcmp(pinfo->panel_name, "inx_ft8201_1080p_video"));
 
 	memset(&cmdreq, 0, sizeof(cmdreq));
-	cmdreq.cmds = &backlight_cmd;
-	cmdreq.cmds_cnt = 1;
+	if (ft8201) {
+		mutex_lock(&ft8201_bl_lock);
+		level = clamp(level, 0, 4095);
+		ft8201_pwm[1] = level >> 4;
+		ft8201_pwm[2] = level & 0x0f;
+		cmdreq.cmds = ft8201_bl;
+		cmdreq.cmds_cnt = ARRAY_SIZE(ft8201_bl);
+	} else {
+		led_pwm1[1] = (unsigned char)level;
+		cmdreq.cmds = &backlight_cmd;
+		cmdreq.cmds_cnt = 1;
+	}
 	cmdreq.flags = CMD_REQ_COMMIT | CMD_CLK_CTRL;
 	cmdreq.rlen = 0;
 	cmdreq.cb = NULL;
@@ -254,6 +278,8 @@ static void mdss_dsi_panel_bklt_dcs(struct mdss_dsi_ctrl_pdata *ctrl, int level)
 		cmdreq.flags |= CMD_REQ_LP_MODE;
 
 	mdss_dsi_cmdlist_put(ctrl, &cmdreq);
+	if (ft8201)
+		mutex_unlock(&ft8201_bl_lock);
 }
 
 static int mdss_dsi_request_gpios(struct mdss_dsi_ctrl_pdata *ctrl_pdata)
