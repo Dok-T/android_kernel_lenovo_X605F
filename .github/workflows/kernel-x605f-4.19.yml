@@ -70,7 +70,7 @@ jobs:
             test "$(fdtget -t u "$tree" "$charger" qcom,jeita-temp-hard-limit)" = 1
             fdtget -t s "$tree" "$charger" lenovo,sw-jeita > /dev/null
             fdtget -t s "$tree" "$fg" lenovo,batt-id-map > /dev/null
-            ! fdtget -l "$tree" /firmware/android/vbmeta > /dev/null 2>&1
+            if fdtget -l "$tree" /firmware/android/vbmeta > /dev/null 2>&1; then echo "vbmeta node present"; exit 1; fi
             for part in system vendor; do
               test "$(fdtget -t s "$tree" /firmware/android/fstab/$part fsmgr_flags)" = "wait,verify"
             done
