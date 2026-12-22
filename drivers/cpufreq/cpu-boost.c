@@ -343,7 +343,9 @@ static int cpu_boost_init(void)
 	for_each_possible_cpu(cpu) {
 		s = &per_cpu(sync_info, cpu);
 		s->cpu = cpu;
+		s->input_boost_freq = CONFIG_CPU_BOOST_INPUT_FREQ;
 	}
+	input_boost_enabled = CONFIG_CPU_BOOST_INPUT_FREQ > 0;
 	cpufreq_register_notifier(&boost_adjust_nb, CPUFREQ_POLICY_NOTIFIER);
 
 	cpu_boost_kobj = kobject_create_and_add("cpu_boost",

@@ -203,6 +203,16 @@ config CPU_BOOST
 
 	  If in doubt, say N.
 
+config CPU_BOOST_INPUT_FREQ
+	int "Default input boost frequency in kHz"
+	depends on CPU_BOOST
+	default 0
+	help
+	  Minimum frequency of every CPU for input_boost_ms after a touch or a
+	  key press, until user space writes
+	  /sys/devices/system/cpu/cpu_boost/input_boost_freq.
+	  0 leaves the boost off.
+
 config CPU_FREQ_GOV_SCHEDUTIL
 	bool "'schedutil' cpufreq policy governor"
 	depends on CPU_FREQ && SMP
