@@ -133,6 +133,9 @@ struct mmc_blk_data {
 	struct device_attribute power_ro_lock;
 	int	area_type;
 
+	/* RPMB target of the ioctls (only in the mmc_blk_data of an RPMB block device) */
+	struct mmc_rpmb_data *rpmb;
+
 	/* debugfs files (only in main mmc_blk_data) */
 	struct dentry *status_dentry;
 	struct dentry *ext_csd_dentry;
@@ -195,6 +198,8 @@ static inline int mmc_get_devidx(struct gendisk *disk)
 
 static void mmc_blk_put(struct mmc_blk_data *md)
 {
+	struct mmc_blk_data *main_md = NULL;
+
 	mutex_lock(&open_lock);
 	md->usage--;
 	if (md->usage == 0) {
@@ -202,9 +207,16 @@ static void mmc_blk_put(struct mmc_blk_data *md)
 		blk_put_queue(md->queue.queue);
 		ida_simple_remove(&mmc_blk_ida, devidx);
 		put_disk(md->disk);
+		if (md->rpmb)
+			main_md = md->rpmb->md;
+		kfree(md->rpmb);
 		kfree(md);
 	}
 	mutex_unlock(&open_lock);
+
+	/* An RPMB block device holds a reference to the main area */
+	if (main_md)
+		mmc_blk_put(main_md);
 }
 
 static ssize_t power_ro_lock_show(struct device *dev,
@@ -798,6 +810,87 @@ cmd_err:
 	return ioc_err ? ioc_err : err;
 }
 
+#ifdef CONFIG_MMC_BLOCK_RPMB_BLKDEV
+/*
+ * MMC_IOC_RPMB_CMD of the 3.18 msm kernels: up to MMC_IOC_MAX_RPMB_CMD commands
+ * issued without another access in between. The list ends at the first empty
+ * opcode. The commands go through the queue of the main area, as those of the
+ * RPMB character device.
+ */
+static int mmc_blk_ioctl_rpmb_cmd(struct mmc_rpmb_data *rpmb,
+				  struct mmc_ioc_rpmb __user *user)
+{
+	struct mmc_blk_ioc_data *idata[MMC_IOC_MAX_RPMB_CMD];
+	struct mmc_queue *mq = &rpmb->md->queue;
+	struct request *req;
+	int i, num = 0, err = 0, ioc_err = 0;
+
+	for (i = 0; i < MMC_IOC_MAX_RPMB_CMD; i++) {
+		struct mmc_blk_ioc_data *d;
+
+		d = mmc_blk_ioctl_copy_from_user(&user->cmds[i]);
+		if (IS_ERR(d)) {
+			err = PTR_ERR(d);
+			goto out;
+		}
+		if (!d->ic.opcode) {
+			kfree(d->buf);
+			kfree(d);
+			break;
+		}
+		d->rpmb = rpmb;
+		idata[num++] = d;
+	}
+
+	if (!num)
+		return 0;
+
+	req = blk_get_request(mq->queue,
+		idata[0]->ic.write_flag ? REQ_OP_DRV_OUT : REQ_OP_DRV_IN, 0);
+	if (IS_ERR(req)) {
+		err = PTR_ERR(req);
+		goto out;
+	}
+	req_to_mmc_queue_req(req)->drv_op = MMC_DRV_OP_IOCTL_RPMB;
+	req_to_mmc_queue_req(req)->drv_op_result = -EIO;
+	req_to_mmc_queue_req(req)->drv_op_data = idata;
+	req_to_mmc_queue_req(req)->ioc_count = num;
+	blk_execute_rq(mq->queue, NULL, req, 0);
+	ioc_err = req_to_mmc_queue_req(req)->drv_op_result;
+
+	for (i = 0; i < num && !err; i++)
+		err = mmc_blk_ioctl_copy_to_user(&user->cmds[i], idata[i]);
+
+	blk_put_request(req);
+out:
+	while (--num >= 0) {
+		kfree(idata[num]->buf);
+		kfree(idata[num]);
+	}
+	return ioc_err ? ioc_err : err;
+}
+
+static int mmc_blk_rpmb_blkdev_ioctl(struct mmc_rpmb_data *rpmb,
+				     unsigned int cmd, unsigned long arg)
+{
+	switch (cmd) {
+	case MMC_IOC_CMD:
+		return mmc_blk_ioctl_cmd(rpmb->md,
+					 (struct mmc_ioc_cmd __user *)arg,
+					 rpmb);
+	case MMC_IOC_MULTI_CMD:
+		return mmc_blk_ioctl_multi_cmd(rpmb->md,
+					(struct mmc_ioc_multi_cmd __user *)arg,
+					rpmb);
+	case MMC_IOC_RPMB_CMD:
+		return mmc_blk_ioctl_rpmb_cmd(rpmb,
+					(struct mmc_ioc_rpmb __user *)arg);
+	default:
+		return -EINVAL;
+	}
+}
+#endif
+
 static int mmc_blk_check_blkdev(struct block_device *bdev)
 {
 	/*
@@ -815,6 +908,17 @@ static int mmc_blk_ioctl(struct block_device *bdev, fmode_t mode,
 {
 	struct mmc_blk_data *md;
 	int ret;
+
+#ifdef CONFIG_MMC_BLOCK_RPMB_BLKDEV
+	/* The opener of bdev holds a reference to its mmc_blk_data */
+	md = bdev->bd_disk->private_data;
+	if (md && md->rpmb) {
+		ret = mmc_blk_check_blkdev(bdev);
+		if (ret)
+			return ret;
+		return mmc_blk_rpmb_blkdev_ioctl(md->rpmb, cmd, arg);
+	}
+#endif
 
 	switch (cmd) {
 	case MMC_IOC_CMD:
@@ -2295,6 +2399,10 @@ enum mmc_issued mmc_blk_mq_issue_rq(struct mmc_queue *mq, struct request *req)
 	int ret;
 	int err;
 
+	/* RPMB has no block access: its ioctls use the queue of the main area */
+	if (md->area_type & MMC_BLK_DATA_AREA_RPMB)
+		return MMC_REQ_FAILED_TO_START;
+
 	ret = mmc_blk_part_switch(card, md->part_type);
 	if (ret) {
 		err = mmc_blk_reset(md, card->host, MMC_BLK_PARTSWITCH);
@@ -2548,6 +2656,42 @@ static int mmc_blk_alloc_part(struct mmc_card *card,
 	return 0;
 }
 
+#ifdef CONFIG_MMC_BLOCK_RPMB_BLKDEV
+/*
+ * RPMB as a block device (/dev/block/mmcblk0rpmb), as before Linux 4.15: the
+ * Android 9 qseecomd and its SELinux policy only know that one.
+ */
+static int mmc_blk_alloc_rpmb_blkdev(struct mmc_card *card,
+				     struct mmc_blk_data *md,
+				     unsigned int part_index,
+				     sector_t size,
+				     bool default_ro,
+				     const char *subname)
+{
+	struct mmc_blk_data *part_md;
+	struct mmc_rpmb_data *rpmb;
+	int ret;
+
+	rpmb = kzalloc(sizeof(*rpmb), GFP_KERNEL);
+	if (!rpmb)
+		return -ENOMEM;
+	rpmb->part_index = part_index;
+	rpmb->md = md;
+
+	ret = mmc_blk_alloc_part(card, md, part_index, size, default_ro,
+				 subname, MMC_BLK_DATA_AREA_RPMB);
+	if (ret) {
+		kfree(rpmb);
+		return ret;
+	}
+	part_md = list_first_entry(&md->part, struct mmc_blk_data, part);
+	part_md->rpmb = rpmb;
+	mmc_blk_get(md->disk);
+
+	return 0;
+}
+#endif
+
 /**
  * mmc_rpmb_ioctl() - ioctl handler for the RPMB chardev
  * @filp: the character device file
@@ -2632,7 +2776,7 @@ static void mmc_blk_rpmb_device_release(struct device *dev)
 	kfree(rpmb);
 }
 
-static int mmc_blk_alloc_rpmb_part(struct mmc_card *card,
+static int __maybe_unused mmc_blk_alloc_rpmb_part(struct mmc_card *card,
 				   struct mmc_blk_data *md,
 				   unsigned int part_index,
 				   sector_t size,
@@ -2721,10 +2865,18 @@ static int mmc_blk_alloc_parts(struct mmc_card *card, struct mmc_blk_data *md)
 			 * special RPMB block devices that do not have a
 			 * backing block queue for these.
 			 */
+#ifdef CONFIG_MMC_BLOCK_RPMB_BLKDEV
+			ret = mmc_blk_alloc_rpmb_blkdev(card, md,
+				card->part[idx].part_cfg,
+				card->part[idx].size >> 9,
+				card->part[idx].force_ro,
+				card->part[idx].name);
+#else
 			ret = mmc_blk_alloc_rpmb_part(card, md,
 				card->part[idx].part_cfg,
 				card->part[idx].size >> 9,
 				card->part[idx].name);
+#endif
 			if (ret)
 				return ret;
 		} else if (card->part[idx].size) {

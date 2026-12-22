@@ -61,6 +61,17 @@ config MMC_BLOCK_MINORS
 
 	  If unsure, say 8 here.
 
+config MMC_BLOCK_RPMB_BLKDEV
+	bool "RPMB as a block device, with the ioctl of the 3.18 msm kernels"
+	depends on MMC_BLOCK
+	help
+	  Expose the RPMB area of an eMMC as the block device mmcblkXrpmb in
+	  place of the character device of Linux 4.15 and later, and accept
+	  MMC_IOC_RPMB_CMD on it. The qseecomd of Android 9 vendor images made
+	  for the 3.18 kernel stops without them, and init waits for it.
+
+	  If unsure, say N.
+
 config MMC_BLOCK_DEFERRED_RESUME
 	bool "Defer MMC layer resume until I/O is requested"
 	depends on MMC_BLOCK

@@ -135,7 +135,10 @@
 	lenovo,sd-bridge-power-gpio = <&tlmm 141 0>;
 };
 
-/* msm-pm8953.dtsi: power key long press resets (S2 hard reset after 6.72 s + 0.5 s) */
+/*
+ * msm-pm8953.dtsi: power key long press (6.72 s + 0.5 s). Lenovo shuts down (S2 type 4), which loses the log of a
+ * kernel that hangs. Warm reset (type 1) while this port is brought up: ramoops can then be read in TWRP.
+ */
 &spmi_bus {
 	qcom,pm8953@0 {
 		qcom,power-on@800 {
@@ -143,7 +146,7 @@
 				qcom,support-reset = <1>;
 				qcom,s1-timer = <6720>;
 				qcom,s2-timer = <500>;
-				qcom,s2-type = <4>;
+				qcom,s2-type = <1>;
 			};
 		};
 	};
