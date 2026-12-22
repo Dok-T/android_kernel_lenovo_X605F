@@ -3427,6 +3427,8 @@ static int smbchg_icl_loop_disable_check(struct smbchg_chip *chip)
 
 #define UNKNOWN_BATT_TYPE	"Unknown Battery"
 #define LOADING_BATT_TYPE	"Loading Battery Data"
+static void sw_jeita_kick(struct smbchg_chip *chip);
+
 static int smbchg_config_chg_battery_type(struct smbchg_chip *chip)
 {
 	int rc = 0, max_voltage_uv = 0, fastchg_ma = 0, ret = 0, iterm_ua = 0;
@@ -3488,6 +3490,11 @@ static int smbchg_config_chg_battery_type(struct smbchg_chip *chip)
 				dev_err(chip->dev,
 				"Couldn't set float voltage rc = %d\n", rc);
 				return rc;
+			}
+			/* New nominal value; JEITA lowers it again if needed */
+			if (chip->sw_jeita_enabled) {
+				chip->sw_jeita_vfloat_mv = max_voltage_uv / 1000;
+				sw_jeita_kick(chip);
 			}
 		}
 	}
@@ -4616,6 +4623,25 @@ static int sw_jeita_apply(struct smbchg_chip *chip, enum sw_jeita_state state)
 	return rc;
 }
 
+/*
+ * The float voltage can be raised behind the state machine: the battery
+ * profile is applied when the fuel gauge reports the battery type, and
+ * userspace can write POWER_SUPPLY_PROP_VOLTAGE_MAX. Report when it is
+ * above the reduced value that the current state needs.
+ */
+static bool sw_jeita_fv_raised(struct smbchg_chip *chip,
+				enum sw_jeita_state state)
+{
+	switch (state) {
+	case SW_JEITA_COLD:
+	case SW_JEITA_WARM:
+	case SW_JEITA_HOT:
+		return chip->vfloat_mv > SW_JEITA_REDUCED_FV_MV;
+	default:
+		return false;
+	}
+}
+
 static void sw_jeita_work(struct work_struct *work)
 {
 	struct smbchg_chip *chip = container_of(work, struct smbchg_chip,
@@ -4640,7 +4666,7 @@ static void sw_jeita_work(struct work_struct *work)
 	}
 
 	next = sw_jeita_next_state(chip->sw_jeita_state, temp);
-	if (next != chip->sw_jeita_state) {
+	if (next != chip->sw_jeita_state || sw_jeita_fv_raised(chip, next)) {
 		rc = sw_jeita_apply(chip, next);
 		pr_info("smbcharger: sw jeita %d -> %d at %d decidegC rc = %d\n",
 				chip->sw_jeita_state, next, temp, rc);
