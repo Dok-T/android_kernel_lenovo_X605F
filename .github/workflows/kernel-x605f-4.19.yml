@@ -45,9 +45,13 @@ jobs:
           scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/x605f-peripherals.config
           make O=out olddefconfig
           grep -E '^CONFIG_(MSMB_CAMERA_LEGACY_DEFAULT|CAMERA_TAB5_M10|QPNP_FG|THERMAL_TSENS|DEFAULT_IOSCHED|USB_SIERRA_NET|CRYPTO_CRC32_ARM64_CE|PRONTO_WLAN|THINLTO|LTO_CLANG|ZRAM_DEFAULT_LZ4|TOUCHSCREEN_FTS_FT8201|MACH_LENOVO_X605F|ION_LEGACY|QCOM_KGSL|SCHED_WALT|CPU_FREQ_GOV_SCHEDUTIL|SXT316|INPUT_SXT316|MSM_DWC3|USB_DWC3_MSM|QPNP_SMBCHARGER|FB_MSM_MDSS|EXFAT_FS|HFSPLUS_FS|HFS_FS|ZRAM|CRYPTO_LZ4|SECURITY_SELINUX|UNMAP_KERNEL_AT_EL0)=' out/.config
-          for opt in MACH_LENOVO_X605F TOUCHSCREEN_FTS_FT8201 FB_MSM_MDSS ZRAM_DEFAULT_LZ4 THINLTO LTO_CLANG; do
+          for opt in MACH_LENOVO_X605F TOUCHSCREEN_FTS_FT8201 FB_MSM_MDSS ZRAM_DEFAULT_LZ4 THINLTO LTO_CLANG \
+              KSU KSU_MANUAL_HOOK APFS_FS ISO9660_FS UDF_FS BTRFS_FS XFS_FS CIFS NETFILTER_XT_MATCH_QTAGUID \
+              PPPOLAC PPPOPNS CPU_FREQ_DEFAULT_GOV_SCHEDUTIL; do
             grep -Fxq "CONFIG_$opt=y" out/.config || { echo "Missing CONFIG_$opt"; exit 1; }
           done
+          # Everything built in, as the LibreHU lto32 kernels: no loadable module
+          if grep -E '=m$' out/.config; then echo "Loadable modules left"; exit 1; fi
           dtb=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f.dtb
           make O=out -j"$(nproc)" dtbs
           test -s "$dtb"
