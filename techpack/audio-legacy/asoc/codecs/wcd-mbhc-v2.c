@@ -15,6 +15,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/kernel.h>
 #include <linux/input.h>
+#include <linux/input/focaltech_ft8201.h>
 #include <linux/firmware.h>
 #include <linux/completion.h>
 #include <linux/soc/qcom/fsa4480-i2c.h>
@@ -961,6 +962,9 @@ static void wcd_mbhc_swch_irq_handler(struct wcd_mbhc *mbhc)
 		if (wcd_mbhc_moisture_detect(mbhc, detection_type))
 			goto done;
 
+		/* The touch controller of the X605F filters the jack noise */
+		fts_ft8201_headset_notify(true);
+
 		/* Make sure MASTER_BIAS_CTL is enabled */
 		mbhc->mbhc_cb->mbhc_bias(component, true);
 
@@ -990,6 +994,7 @@ static void wcd_mbhc_swch_irq_handler(struct wcd_mbhc *mbhc)
 			mbhc->mbhc_fn->wcd_mbhc_detect_plug_type(mbhc);
 	} else if ((mbhc->current_plug != MBHC_PLUG_TYPE_NONE)
 			&& !detection_type) {
+		fts_ft8201_headset_notify(false);
 		/* Disable external voltage source to micbias if present */
 		if (mbhc->mbhc_cb->enable_mb_source)
 			mbhc->mbhc_cb->enable_mb_source(mbhc, false);
