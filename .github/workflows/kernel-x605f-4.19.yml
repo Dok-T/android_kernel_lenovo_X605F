@@ -1,7 +1,8 @@
 name: X605F kernel 4.19
 # Lenovo TB-X605F port of the 4.19 MSM8953 tree: vendor/x605f_defconfig plus the peripherals fragment,
 # Image.gz-dtb with the X605F DTB only. As the LibreHU kernels: every push builds (documentation alone does not),
-# and a build of the 4.19 branch updates the latest-4.19 prerelease. Not tested on the tablet.
+# and a build of the 4.19 branch updates the latest-4.19 prerelease. It also has a boot.img ready to flash for
+# LineageOS. The one for the Lenovo ROM is made in the private vault: its ramdisk belongs to Lenovo.
 on:
   push:
     branches: ['4.19']
@@ -47,7 +48,7 @@ jobs:
           grep -E '^CONFIG_(MSMB_CAMERA_LEGACY_DEFAULT|CAMERA_TAB5_M10|QPNP_FG|THERMAL_TSENS|DEFAULT_IOSCHED|USB_SIERRA_NET|CRYPTO_CRC32_ARM64_CE|PRONTO_WLAN|THINLTO|LTO_CLANG|ZRAM_DEFAULT_LZ4|TOUCHSCREEN_FTS_FT8201|MACH_LENOVO_X605F|ION_LEGACY|QCOM_KGSL|SCHED_WALT|CPU_FREQ_GOV_SCHEDUTIL|SXT316|INPUT_SXT316|MSM_DWC3|USB_DWC3_MSM|QPNP_SMBCHARGER|FB_MSM_MDSS|EXFAT_FS|HFSPLUS_FS|HFS_FS|ZRAM|CRYPTO_LZ4|SECURITY_SELINUX|UNMAP_KERNEL_AT_EL0)=' out/.config
           for opt in MACH_LENOVO_X605F TOUCHSCREEN_FTS_FT8201 FB_MSM_MDSS ZRAM_DEFAULT_LZ4 THINLTO LTO_CLANG \
               KSU KSU_MANUAL_HOOK APFS_FS ISO9660_FS UDF_FS BTRFS_FS XFS_FS CIFS NFS_FS NFS_V4_2 SECURITY_PERF_EVENTS_RESTRICT QTI_BCL_PMI8994 MMC_SDHCI_MSM_BH201 GENERIC_ADC_THERMAL PSTORE_RAM NETFILTER_XT_MATCH_QTAGUID \
-              PPPOLAC PPPOPNS CPU_FREQ_DEFAULT_GOV_SCHEDUTIL; do
+              PPPOLAC PPPOPNS CPU_FREQ_DEFAULT_GOV_SCHEDUTIL MMC_BLOCK_RPMB_BLKDEV; do
             grep -Fxq "CONFIG_$opt=y" out/.config || { echo "Missing CONFIG_$opt"; exit 1; }
           done
           # Everything built in, as the LibreHU lto32 kernels: no loadable module
@@ -91,6 +92,23 @@ jobs:
           cp out/arch/arm64/boot/Image.gz-dtb "$dtb" dist/
           cp out/.config dist/kernel.config
           (cd out && find . -name '*.ko' -print0 | tar -czf ../dist/modules.tar.gz --null -T -)
+      - name: Flashable boot image for LineageOS
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          exec > >(tee -a build.log) 2>&1
+          rom=Dok-T/android_device_lenovo_X605F
+          tag=$(gh api "repos/$rom/releases?per_page=100" --jq \
+            '[.[] | select((.draft | not) and (.tag_name | startswith("lineage-16.0-")) and any(.assets[]; .name == "boot.img"))] | sort_by(.published_at) | last | .tag_name // empty')
+          test -n "$tag"
+          mkdir base
+          for f in boot.img SHA256SUMS; do
+            curl -fsSL --retry 4 --retry-all-errors -o "base/$f" "https://github.com/$rom/releases/download/$tag/$f"
+          done
+          (cd base && grep -E ' [*]?boot[.]img$' SHA256SUMS > sums && test "$(wc -l < sums)" -eq 1 && sha256sum -c sums)
+          .github/scripts/repack-boot.sh dist/Image.gz-dtb base/boot.img dist/boot-4.19-lineageos.img
+          echo "$tag" > lineageos.txt
           (cd dist && sha256sum -- * > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()
@@ -113,14 +131,15 @@ jobs:
         run: |
           TAG="latest-$BRANCH"
           NAME="r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}"
-          printf 'version=%s\nbranch=%s\ncommit=%s\nrun=%s\ndate=%s\n' "$NAME" "$BRANCH" "$GITHUB_SHA" \
-            "$GITHUB_RUN_NUMBER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/release.txt
+          printf 'version=%s\nbranch=%s\ncommit=%s\nrun=%s\ndate=%s\nlineageos=%s\n' "$NAME" "$BRANCH" "$GITHUB_SHA" \
+            "$GITHUB_RUN_NUMBER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(cat lineageos.txt)" > dist/release.txt
           cp build.log dist/
           {
             echo "TB-X605F kernel 4.19, build $GITHUB_RUN_NUMBER (commit ${GITHUB_SHA::9}): $(git log -1 --pretty=%s)"
             echo
-            echo "Experimental port, never booted on the tablet. Charging and thermal behavior are unvalidated. Stock Pie blobs were made for the 3.18 kernel: display, camera, audio or Wi-Fi may not work."
+            echo "Experimental port. On the tablet, an earlier build reached the charging screen and stopped on the Lenovo logo in a normal boot; this build has not been tested. Charging and thermal behavior are unvalidated. Stock Pie blobs were made for the 3.18 kernel: display, camera, audio or Wi-Fi may not work."
             echo
+            echo "- \`boot-4.19-lineageos.img\`: ready to flash on the boot partition, for the LineageOS release $(cat lineageos.txt) only. Unlocked bootloader needed. Never booted with this kernel. No Wi-Fi with a release built for the 3.18 kernel: its wlan.ko does not load here."
             echo "- \`Image.gz-dtb\`: kernel with the X605F DTB only (vendor/x605f_defconfig + x605f-peripherals.config)"
             echo "- \`sda450-x605f.dtb\`, \`modules.tar.gz\`, \`kernel.config\`, \`build.log\`, \`release.txt\`, \`SHA256SUMS\`"
           } > notes.md
