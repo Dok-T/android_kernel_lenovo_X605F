@@ -863,8 +863,11 @@ CONFIG_CIFS=y
 CONFIG_CIFS_XATTR=y
 CONFIG_CIFS_POSIX=y
 CONFIG_CIFS_SMB311=y
-# No NFS client: the donor fs/nfs is a partial backport of a newer kernel (fs_context.c, cl_softerr) that
-# does not build against the 4.19 sunrpc
+CONFIG_NFS_FS=y
+CONFIG_NFS_V3=y
+CONFIG_NFS_V4=y
+CONFIG_NFS_V4_1=y
+CONFIG_NFS_V4_2=y
 CONFIG_NLS_ASCII=y
 CONFIG_NLS_CODEPAGE_950=y
 # USB and HID drivers of the LibreHU kernels: USB Ethernet and tethering adapters, iPhone tethering, webcams,
