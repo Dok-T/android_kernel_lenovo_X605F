@@ -25,6 +25,9 @@ jobs:
       ARCH: arm64
       SUBARCH: arm64
       LLVM: "1"
+      # /proc/version: "Linux version 4.19.x-…-X605F-Dok-T-g<commit> (dokt@github)"
+      KBUILD_BUILD_USER: dokt
+      KBUILD_BUILD_HOST: github
       CROSS_COMPILE: aarch64-linux-gnu-
       CROSS_COMPILE_ARM32: arm-linux-gnueabi-
     steps:
@@ -89,6 +92,10 @@ jobs:
           make O=out -j"$(nproc)" Image.gz-dtb modules
           test -s out/arch/arm64/boot/Image.gz-dtb
           cat out/arch/arm64/boot/Image.gz "$dtb" | cmp - out/arch/arm64/boot/Image.gz-dtb
+          # No "grep -q" on a pipe here: with pipefail, strings would stop on SIGPIPE
+          version=$(strings out/arch/arm64/boot/Image | grep -m1 '^Linux version 4' || true)
+          echo "$version"
+          grep -qE -- '-X605F-Dok-T[^ ]* \(dokt@github\) ' <<< "$version" || { echo "Kernel name or author missing"; exit 1; }
           # The crash log is at 0x83300000, the device tree of LK at 0x83400000: the kernel with its BSS has to end below
           python3 -c 'import struct; t, z = struct.unpack_from("<QQ", open("out/arch/arm64/boot/Image", "rb").read(24), 8); print(f"kernel end {0x80000000 + t + z:#x}"); raise SystemExit(t + z > 0x3300000)'
           cp out/arch/arm64/boot/Image.gz-dtb "$dtb" dist/
