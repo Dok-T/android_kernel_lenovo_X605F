@@ -3911,6 +3911,12 @@ static int __init wcnss_wlan_init(void)
 
 	platform_driver_register(&wcnss_wlan_driver);
 	platform_driver_register(&wcnss_wlan_ctrl_driver);
+	/* The code below needs the device */
+	if (!penv) {
+		pr_err("%s: no device\n", __func__);
+		ret = -ENODEV;
+		goto resource_deinit;
+	}
 	ret = wcnss_rpmsg_resource_init();
 	if (ret) {
 		pr_err("%s : register_rpmsg_driver failed with err %d\n",
