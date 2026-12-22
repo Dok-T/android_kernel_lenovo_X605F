@@ -2214,6 +2214,11 @@ static u32 ptrace_parent_sid(void)
 	return sid;
 }
 
+#ifdef CONFIG_KSU
+extern bool is_ksu_transition(const struct task_security_struct *old_tsec,
+			      const struct task_security_struct *new_tsec);
+#endif
+
 static int check_nnp_nosuid(const struct linux_binprm *bprm,
 			    const struct task_security_struct *old_tsec,
 			    const struct task_security_struct *new_tsec)
@@ -2228,6 +2233,16 @@ static int check_nnp_nosuid(const struct linux_binprm *bprm,
 
 	if (new_tsec->sid == old_tsec->sid)
 		return 0; /* No change in credentials */
+
+#ifdef CONFIG_KSU
+	/*
+	 * KernelSU (as LibreHU 4.19): init starts /data/adb/ksud from the
+	 * nosuid /data in the ksu domain. The Android 9 policy has no process2
+	 * class (nnp_nosuid_transition=0), so allow that transition here.
+	 */
+	if (is_ksu_transition(old_tsec, new_tsec))
+		return 0;
+#endif
 
 	/*
 	 * If the policy enables the nnp_nosuid_transition policy capability,

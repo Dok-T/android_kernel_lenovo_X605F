@@ -825,3 +825,6 @@ CONFIG_USB_NET_CDC_MBIM=y
 CONFIG_USB_NET_QMI_WWAN=y
 CONFIG_USB_SIERRA_NET=y
 CONFIG_HID_BATTERY_STRENGTH=y
+# KernelSU Next v3.4.2-legacy (drivers/kernelsu, userspace API 5) with manual hooks, as LibreHU 4.19
+CONFIG_KSU=y
+CONFIG_KSU_MANUAL_HOOK=y
