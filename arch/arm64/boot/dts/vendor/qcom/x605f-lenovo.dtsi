@@ -129,11 +129,10 @@
 	qcom,vdd-voltage-level = <3300000 3300000>;
 	cd-gpios = <&tlmm 133 0x4>;
 	/*
-	 * A Bayhub BH201 bridge sits between the SoC and the card: GPIO 141 powers it. UHS needs the Lenovo
-	 * tuning code of the bridge, which is not ported: stay in 3.3 V high speed (50 MHz).
+	 * A Bayhub BH201 bridge sits between the SoC and the card: GPIO 141 powers the card. The bridge has its
+	 * own tuning (CONFIG_MMC_SDHCI_MSM_BH201). For 3.3 V high speed (50 MHz) only, add no-1-8-v here.
 	 */
 	lenovo,sd-bridge-power-gpio = <&tlmm 141 0>;
-	no-1-8-v;
 };
 
 /* msm-pm8953.dtsi: power key long press resets (S2 hard reset after 6.72 s + 0.5 s) */
