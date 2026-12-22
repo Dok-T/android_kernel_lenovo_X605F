@@ -1420,7 +1420,9 @@ void sdhci_send_command(struct sdhci_host *host, struct mmc_command *cmd)
 		flags |= SDHCI_CMD_DATA;
 
 	timeout = jiffies;
-	if (host->data_timeout)
+	if (cmd->sw_timeout_ms)
+		timeout += msecs_to_jiffies(cmd->sw_timeout_ms);
+	else if (host->data_timeout)
 		timeout += nsecs_to_jiffies(host->data_timeout);
 	else if (!cmd->data && cmd->busy_timeout > 9000)
 		timeout += DIV_ROUND_UP(cmd->busy_timeout, 1000) * HZ + HZ;

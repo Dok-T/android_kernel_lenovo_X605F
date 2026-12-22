@@ -683,6 +683,33 @@ out:
 	return err;
 }
 
+/* Lenovo does it for the BH201 bridge: disconnect the pull-up on DAT3 */
+static void mmc_app_clear_card_detect(struct mmc_card *card)
+{
+	struct mmc_command cmd = {};
+
+	cmd.opcode = SD_APP_SET_CLR_CARD_DETECT;
+	cmd.flags = MMC_RSP_R1 | MMC_CMD_AC;
+	mmc_wait_for_app_cmd(card->host, card, &cmd, MMC_CMD_RETRIES);
+}
+
+static int mmc_sd_set_wide_bus(struct mmc_card *card)
+{
+	struct mmc_host *host = card->host;
+	int err;
+
+	if (!(host->caps & MMC_CAP_4_BIT_DATA) ||
+	    !(card->scr.bus_widths & SD_SCR_BUS_WIDTH_4))
+		return 0;
+
+	err = mmc_app_set_bus_width(card, MMC_BUS_WIDTH_4);
+	if (err)
+		return err;
+
+	mmc_set_bus_width(host, MMC_BUS_WIDTH_4);
+	return 0;
+}
+
 /*
  * UHS-I specific initialization procedure
  */
@@ -704,6 +731,8 @@ static int mmc_sd_init_uhs_card(struct mmc_card *card)
 		goto out;
 
 	mmc_set_bus_width(card->host, MMC_BUS_WIDTH_4);
+	if (card->host->ops->load_sd_bridge)
+		mmc_app_clear_card_detect(card);
 
 	/*
 	 * Select the bus speed mode depending on host
@@ -1094,6 +1123,9 @@ retry:
 		mmc_decode_cid(card);
 	}
 
+	if (host->ops->load_sd_bridge)
+		host->ops->load_sd_bridge(host, card);
+
 	/*
 	 * handling only for cards supporting DSR and hosts requesting
 	 * DSR configuration
@@ -1150,6 +1182,14 @@ retry:
 		if (err)
 			goto free_card;
 	} else {
+		/* Behind a bridge, as Lenovo: 4 bits before high speed */
+		if (host->ops->load_sd_bridge) {
+			err = mmc_sd_set_wide_bus(card);
+			if (err)
+				goto free_card;
+			mmc_app_clear_card_detect(card);
+		}
+
 		/*
 		 * Attempt to change to high-speed (if supported)
 		 */
@@ -1167,13 +1207,10 @@ retry:
 		/*
 		 * Switch to wider bus (if supported).
 		 */
-		if ((host->caps & MMC_CAP_4_BIT_DATA) &&
-			(card->scr.bus_widths & SD_SCR_BUS_WIDTH_4)) {
-			err = mmc_app_set_bus_width(card, MMC_BUS_WIDTH_4);
+		if (!host->ops->load_sd_bridge) {
+			err = mmc_sd_set_wide_bus(card);
 			if (err)
 				goto free_card;
-
-			mmc_set_bus_width(host, MMC_BUS_WIDTH_4);
 		}
 	}
 
@@ -1197,6 +1234,40 @@ free_card:
 	}
 
 	return err;
+}
+
+/*
+ * The tuning of a bridge may ask for another configuration, which is loaded
+ * by a new initialisation. The host lowers the speed if the tuning always
+ * fails; the last tries are without UHS, whatever the reason.
+ */
+#define MMC_SD_BRIDGE_TRIES	12
+#define MMC_SD_BRIDGE_HS_TRIES	3
+
+static int mmc_sd_init_card_bridge(struct mmc_host *host, u32 ocr,
+	struct mmc_card *oldcard)
+{
+	int tries = host->ops->load_sd_bridge ? MMC_SD_BRIDGE_TRIES : 1;
+	int err;
+
+	for (;;) {
+		err = mmc_sd_init_card(host, ocr, oldcard);
+		if (!err || err == -ENOENT || !--tries)
+			return err;
+		if (host->ops->get_cd && !host->ops->get_cd(host))
+			return err;
+		if (tries == MMC_SD_BRIDGE_HS_TRIES) {
+			pr_warn("%s: error %d, no UHS for this card\n",
+				mmc_hostname(host), err);
+			host->caps &= ~(MMC_CAP_UHS_SDR12 | MMC_CAP_UHS_SDR25 |
+					MMC_CAP_UHS_SDR50 |
+					MMC_CAP_UHS_SDR104 |
+					MMC_CAP_UHS_DDR50);
+		}
+		mmc_power_off(host);
+		usleep_range(5000, 5500);
+		mmc_power_up(host, ocr);
+	}
 }
 
 /*
@@ -1327,7 +1398,7 @@ static int _mmc_sd_resume(struct mmc_host *host)
 	}
 
 	mmc_power_up(host, host->card->ocr);
-	err = mmc_sd_init_card(host, host->card->ocr, host->card);
+	err = mmc_sd_init_card_bridge(host, host->card->ocr, host->card);
 	if (err == -ENOENT) {
 		pr_debug("%s: %s: found a different card(%d), do detect change\n",
 			mmc_hostname(host), __func__, err);
@@ -1359,7 +1430,7 @@ static int _mmc_sd_deferred_resume(struct mmc_host *host)
 		goto out;
 
 	mmc_power_up(host, host->card->ocr);
-	err = mmc_sd_init_card(host, host->card->ocr, host->card);
+	err = mmc_sd_init_card_bridge(host, host->card->ocr, host->card);
 	if (err == -ENOENT) {
 		pr_debug("%s: %s: found a different card(%d), do detect change\n",
 			mmc_hostname(host), __func__, err);
@@ -1465,7 +1536,7 @@ static int mmc_sd_hw_reset(struct mmc_host *host)
 		return -ENOMEDIUM;
 
 	mmc_power_cycle(host, host->card->ocr);
-	return mmc_sd_init_card(host, host->card->ocr, host->card);
+	return mmc_sd_init_card_bridge(host, host->card->ocr, host->card);
 }
 
 static const struct mmc_bus_ops mmc_sd_ops = {
@@ -1530,7 +1601,7 @@ int mmc_attach_sd(struct mmc_host *host)
 	/*
 	 * Detect and init the card.
 	 */
-	err = mmc_sd_init_card(host, rocr, NULL);
+	err = mmc_sd_init_card_bridge(host, rocr, NULL);
 	if (err)
 		goto err;
 

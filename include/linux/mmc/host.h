@@ -176,6 +176,13 @@ struct mmc_host_ops {
 	/* optional callback for HC quirks */
 	void	(*init_card)(struct mmc_host *host, struct mmc_card *card);
 
+	/*
+	 * SD card behind a bridge that is configured with SD commands: called
+	 * with the card in standby, before it is selected. The host may ask
+	 * for a new initialisation with an error of the tuning.
+	 */
+	void	(*load_sd_bridge)(struct mmc_host *host, struct mmc_card *card);
+
 	int	(*start_signal_voltage_switch)(struct mmc_host *host, struct mmc_ios *ios);
 
 	/* Check if the card is pulling dat[0:3] low */

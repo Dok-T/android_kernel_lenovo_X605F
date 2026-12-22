@@ -111,6 +111,7 @@ struct mmc_command {
  */
 
 	unsigned int		busy_timeout;	/* busy detect timeout in ms */
+	unsigned int		sw_timeout_ms;	/* host timer, 0: default */
 	/* Set this flag only for blocking sanitize request */
 	bool			sanitize_busy;
 
