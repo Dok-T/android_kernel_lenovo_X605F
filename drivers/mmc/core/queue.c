@@ -372,6 +372,8 @@ static void mmc_setup_queue(struct mmc_queue *mq, struct mmc_card *card)
 
 	blk_queue_flag_set(QUEUE_FLAG_NONROT, mq->queue);
 	blk_queue_flag_clear(QUEUE_FLAG_ADD_RANDOM, mq->queue);
+	if (host->ice_fde)
+		blk_queue_flag_set(QUEUE_FLAG_ICE_FDE, mq->queue);
 	if (mmc_can_erase(card))
 		mmc_queue_setup_discard(mq->queue, card);
 

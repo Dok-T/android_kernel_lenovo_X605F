@@ -59,8 +59,6 @@
 #define ICE_CRYPTO_CXT_FDE 1
 #define ICE_CRYPTO_CXT_FBE 2
 
-#define ICE_FDE_KEY_INDEX 31
-
 static int ice_fde_flag;
 
 struct ice_clk_info {
@@ -105,9 +103,7 @@ static int qti_ice_setting_config(struct request *req,
 			setting->encr_bypass = true;
 			setting->decr_bypass = true;
 		}
-		/* Qseecom now sets the FDE key to slot 31 by default, instead
-		 * of slot 0, so use the same slot here during read/write
-		 */
+		/* Use the slot in which qseecom sets the FDE key */
 		if (cxt == ICE_CRYPTO_CXT_FDE)
 			setting->crypto_data.key_index = ICE_FDE_KEY_INDEX;
 	}
@@ -406,6 +402,7 @@ static int qcom_ice_enable(struct ice_device *ice_dev)
 			pr_err("%s: Bypass failed for ice = %pK\n",
 				__func__, (void *)ice_dev);
 			WARN_ON(1);
+			return -EIO;
 		}
 	}
 	return 0;
@@ -433,7 +430,9 @@ static irqreturn_t qcom_ice_isr(int isr, void *data)
 
 	status = qcom_ice_readl(ice_dev, QCOM_ICE_REGS_NON_SEC_IRQ_STTS);
 	if (status) {
-		ice_dev->error_cb(ice_dev->host_controller_data, status);
+		if (ice_dev->error_cb)
+			ice_dev->error_cb(ice_dev->host_controller_data,
+					  status);
 
 		/* Interrupt has been handled. Clear the IRQ */
 		qcom_ice_writel(ice_dev, status, QCOM_ICE_REGS_NON_SEC_IRQ_CLR);
@@ -956,6 +955,77 @@ static int qcom_ice_init(struct ice_device *ice_dev,
 	return qcom_ice_finish_init(ice_dev);
 }
 
+#ifdef CONFIG_MMC_SDHCI_MSM_ICE
+static void qcom_ice_enable_intr(struct ice_device *ice_dev)
+{
+	unsigned int reg;
+
+	reg = qcom_ice_readl(ice_dev, QCOM_ICE_REGS_NON_SEC_IRQ_MASK);
+	reg &= ~QCOM_ICE_NON_SEC_IRQ_MASK;
+	qcom_ice_writel(ice_dev, reg, QCOM_ICE_REGS_NON_SEC_IRQ_MASK);
+	/* Ensure the interrupts are unmasked before the first request */
+	mb();
+}
+
+/*
+ * Take the ICE out of global bypass on behalf of a storage host which then
+ * selects the bypass or a key slot for each request. The host must have
+ * enabled the clocks.
+ */
+static int qcom_ice_host_init(struct platform_device *pdev, void *host_data,
+			      ice_error_cb error_cb)
+{
+	struct ice_device *ice_dev = platform_get_drvdata(pdev);
+	u32 rev, fuse;
+	int err;
+
+	if (!ice_dev)
+		return -EINVAL;
+
+	rev = qcom_ice_readl(ice_dev, QCOM_ICE_REGS_VERSION);
+	/* Version 1 needs TZ to restore the keys, 3 has other registers */
+	if (ICE_REV(rev, MAJOR) != 2) {
+		dev_err(ice_dev->pdev, "unsupported ICE version 0x%x\n", rev);
+		return -ENODEV;
+	}
+	ice_dev->ice_hw_version = rev;
+	dev_info(ice_dev->pdev, "QC ICE %d.%d.%d device found\n",
+		 ICE_REV(rev, MAJOR), ICE_REV(rev, MINOR), ICE_REV(rev, STEP));
+
+	fuse = qcom_ice_readl(ice_dev, QCOM_ICE_REGS_FUSE_SETTING);
+	if (fuse & (ICE_FUSE_SETTING_MASK | ICE_FORCE_HW_KEY0_SETTING_MASK |
+		    ICE_FORCE_HW_KEY1_SETTING_MASK)) {
+		ice_dev->is_ice_disable_fuse_blown = true;
+		dev_err(ice_dev->pdev, "ICE disabled by fuse 0x%x\n", fuse);
+		return -EPERM;
+	}
+
+	ice_dev->host_controller_data = host_data;
+	ice_dev->error_cb = error_cb;
+
+	qcom_ice_low_power_mode_enable(ice_dev);
+	qcom_ice_optimization_enable(ice_dev);
+	err = qcom_ice_enable(ice_dev);
+	if (err)
+		return err;
+	qcom_ice_enable_intr(ice_dev);
+	return 0;
+}
+
+/* True if the data would go through the ICE without any encryption */
+static bool qcom_ice_bypassed(struct platform_device *pdev)
+{
+	struct ice_device *ice_dev = platform_get_drvdata(pdev);
+
+	/* QCOM_ICE_REGS_BYPASS_STATUS exists from version 2.1 */
+	if (ICE_REV(ice_dev->ice_hw_version, MINOR) >= 1 &&
+	    qcom_ice_readl(ice_dev, QCOM_ICE_REGS_BYPASS_STATUS) & BIT(31))
+		return true;
+
+	return qcom_ice_readl(ice_dev, QCOM_ICE_REGS_CONTROL) & BIT(0);
+}
+#endif
+
 static int qcom_ice_finish_power_collapse(struct ice_device *ice_dev)
 {
 	int err = 0;
@@ -975,7 +1045,9 @@ static int qcom_ice_finish_power_collapse(struct ice_device *ice_dev)
 		qcom_ice_enable_test_bus_config(ice_dev);
 
 		qcom_ice_optimization_enable(ice_dev);
-		qcom_ice_enable(ice_dev);
+		err = qcom_ice_enable(ice_dev);
+		if (err)
+			goto out;
 
 		if (ICE_REV(ice_dev->ice_hw_version, MAJOR) == 1) {
 			/*
@@ -1538,6 +1610,10 @@ struct list_head *get_ice_dev_list(void)
 
 static struct qcom_ice_variant_ops qcom_ice_ops = {
 	 .name             = "qcom",
+#ifdef CONFIG_MMC_SDHCI_MSM_ICE
+	 .init             = qcom_ice_host_init,
+	 .bypassed         = qcom_ice_bypassed,
+#endif
 	 .reset            = qcom_ice_reset,
 	 .resume           = qcom_ice_resume,
 	 .suspend          = qcom_ice_suspend,

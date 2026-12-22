@@ -696,6 +696,10 @@ static struct request *attempt_merge(struct request_queue *q,
 	if (req_op(req) != req_op(next))
 		return NULL;
 
+	/* never mix encrypted and clear data */
+	if ((req->cmd_flags ^ next->cmd_flags) & REQ_ICE_FDE)
+		return NULL;
+
 	/*
 	 * not contiguous
 	 */
@@ -822,6 +826,10 @@ bool blk_rq_merge_ok(struct request *rq, struct bio *bio)
 		return false;
 
 	if (req_op(rq) != bio_op(bio))
+		return false;
+
+	/* never mix encrypted and clear data */
+	if ((rq->cmd_flags ^ bio->bi_opf) & REQ_ICE_FDE)
 		return false;
 
 	/* different data direction or already started, don't merge */

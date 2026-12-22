@@ -479,6 +479,16 @@ config MMC_SDHCI_MSM_BH201
 	  It is used only with the devicetree property
 	  lenovo,sd-bridge-power-gpio. If unsure, say N.
 
+config MMC_SDHCI_MSM_ICE
+	bool "Full disk encryption with the ICE of the eMMC controller"
+	depends on MMC_SDHCI_MSM=y && CRYPTO_DEV_QCOM_ICE=y
+	help
+	  Configure the Inline Crypto Engine for each request of an eMMC used
+	  without command queueing. Needed by the req-crypt target. The other
+	  requests keep bypassing the engine.
+
+	  If unsure, say N.
+
 config MMC_MXC
 	tristate "Freescale i.MX21/27/31 or MPC512x Multimedia Card support"
 	depends on ARCH_MXC || PPC_MPC512x

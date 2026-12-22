@@ -4579,6 +4579,7 @@ void sdhci_msm_dump_vendor_regs(struct sdhci_host *host)
 
 static void sdhci_msm_reset(struct sdhci_host *host, u8 mask)
 {
+	sdhci_msm_ice_prepare_reset(host);
 	sdhci_reset(host, mask);
 	if ((host->mmc->caps2 & MMC_CAP2_CQE) && (mask & SDHCI_RESET_ALL))
 		cqhci_suspend(host->mmc);
@@ -5278,6 +5279,9 @@ static struct sdhci_ops sdhci_msm_ops = {
 	.irq = sdhci_msm_cqe_irq,
 	.enter_dbg_mode = sdhci_msm_enter_dbg_mode,
 	.exit_dbg_mode = sdhci_msm_exit_dbg_mode,
+#ifdef CONFIG_MMC_SDHCI_MSM_ICE
+	.crypto_cfg = sdhci_msm_ice_cfg,
+#endif
 	.hw_reset = sdhci_msm_hw_reset,
 };
 
@@ -5970,6 +5974,8 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 		}
 	}
 
+	sdhci_msm_ice_init(host);
+
 	if (of_device_is_compatible(node, "qcom,sdhci-msm-cqe")) {
 		dev_dbg(&pdev->dev, "node with qcom,sdhci-msm-cqe\n");
 		ret = sdhci_msm_cqe_add_host(host, pdev);
@@ -6248,6 +6254,8 @@ static int sdhci_msm_runtime_resume(struct device *dev)
 	}
 
 skip_clk_ungating:
+	/* The ICE may have gone back to global bypass */
+	msm_host->ice_reset_reqd = true;
 
 	if (host->mmc->ios.timing == MMC_TIMING_MMC_HS400)
 		sdhci_msm_toggle_fifo_write_clk(host);

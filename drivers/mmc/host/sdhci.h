@@ -748,6 +748,7 @@ struct sdhci_ops {
 	unsigned int	(*get_current_limit)(struct sdhci_host *host);
 	void	(*enter_dbg_mode)(struct sdhci_host *host);
 	void	(*exit_dbg_mode)(struct sdhci_host *host);
+	int	(*crypto_cfg)(struct sdhci_host *host, struct mmc_request *mrq);
 };
 
 #ifdef CONFIG_MMC_SDHCI_IO_ACCESSORS

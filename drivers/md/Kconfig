@@ -315,6 +315,19 @@ config DM_DEFAULT_KEY
 	  such that all fscrypt keys are at least as hard to compromise
 	  as the default key.
 
+config DM_REQ_CRYPT
+	bool "req-crypt target (full disk encryption of the 3.18 msm kernels)"
+	depends on BLK_DEV_DM=y
+	depends on MMC_SDHCI_MSM_ICE
+	help
+	  This target reads and writes a data partition encrypted by an
+	  Android 9 vendor image made for the 3.18 msm kernel, with the
+	  Inline Crypto Engine of the eMMC controller. The key stays in
+	  TrustZone. It also makes qseecom use key slot 0 for it, as that
+	  kernel did.
+
+	  Only the "ice" mode is supported. If unsure, say N.
+
 config DM_SNAPSHOT
        tristate "Snapshot target"
        depends on BLK_DEV_DM

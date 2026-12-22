@@ -170,6 +170,8 @@ struct mmc_request {
 	bool			cap_cmd_during_tfr;
 
 	int			tag;
+	bool			ice_fde;	/* encrypt with the FDE key */
+	sector_t		ice_lba;	/* first sector, used as the IV */
 #ifdef CONFIG_MMC_CRYPTO
 	int crypto_key_slot;
 	u64 data_unit_num;

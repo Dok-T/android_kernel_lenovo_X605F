@@ -1959,6 +1959,22 @@ static void sdhci_request(struct mmc_host *mmc, struct mmc_request *mrq)
 					SDHCI_CARD_PRESENT;
 	}
 
+	/* Only the data goes through the crypto engine */
+	if (mrq->data) {
+		int err = mrq->ice_fde ? -EOPNOTSUPP : 0;
+
+		if (host->ops->crypto_cfg)
+			err = host->ops->crypto_cfg(host, mrq);
+		if (err) {
+			pr_err_ratelimited("%s: crypto setup failed: %d\n",
+					   mmc_hostname(mmc), err);
+			mrq->cmd->error = -EIO;
+			mrq->data->error = -EIO;
+			mmc_request_done(mmc, mrq);
+			return;
+		}
+	}
+
 	spin_lock_irqsave(&host->lock, flags);
 
 	if (!(host->quirks2 & SDHCI_QUIRK2_BROKEN_LED_CONTROL))

@@ -328,6 +328,9 @@ struct sdhci_msm_host {
 	struct reset_control *core_reset;
 	u32 minor;
 	struct sdhci_msm_bh201 *bh201; /* bridge to the microSD, or NULL */
+	struct platform_device *ice_pdev; /* NULL without a usable ICE */
+	bool ice_reset_reqd;	/* set it up again before the next data */
+	bool ice_failed;	/* the ICE reported an error */
 };
 
 extern char *saved_command_line;
@@ -341,6 +344,15 @@ void sdhci_msm_pm_qos_cpu_init(struct sdhci_host *host,
 void sdhci_msm_pm_qos_cpu_vote(struct sdhci_host *host,
 		struct sdhci_msm_pm_qos_latency *latency, int cpu);
 bool sdhci_msm_pm_qos_cpu_unvote(struct sdhci_host *host, int cpu, bool async);
+
+#ifdef CONFIG_MMC_SDHCI_MSM_ICE
+void sdhci_msm_ice_init(struct sdhci_host *host);
+void sdhci_msm_ice_prepare_reset(struct sdhci_host *host);
+int sdhci_msm_ice_cfg(struct sdhci_host *host, struct mmc_request *mrq);
+#else
+static inline void sdhci_msm_ice_init(struct sdhci_host *host) {}
+static inline void sdhci_msm_ice_prepare_reset(struct sdhci_host *host) {}
+#endif
 
 #ifdef CONFIG_MMC_SDHCI_MSM_BH201
 int sdhci_msm_bridge_tuning(struct sdhci_host *host);

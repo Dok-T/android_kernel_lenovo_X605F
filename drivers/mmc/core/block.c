@@ -1463,6 +1463,8 @@ static void mmc_blk_data_prep(struct mmc_queue *mq, struct mmc_queue_req *mqrq,
 
 	brq->mrq.data = &brq->data;
 	brq->mrq.tag = req->tag;
+	brq->mrq.ice_fde = req->cmd_flags & REQ_ICE_FDE;
+	brq->mrq.ice_lba = blk_rq_pos(req);
 
 	brq->stop.opcode = MMC_STOP_TRANSMISSION;
 	brq->stop.arg = 0;

@@ -470,6 +470,7 @@ struct mmc_host {
 #define MMC_CAP_HW_RESET	(1 << 31)	/* Hardware reset */
 
 	u32			caps2;		/* More host capabilities */
+	bool			ice_fde;	/* honours mmc_request.ice_fde */
 
 #define MMC_CAP2_BOOTPART_NOACC	(1 << 0)	/* Boot partition no access */
 #define MMC_CAP2_CRYPTO         (1 << 1)	/* Host supports inline encryption */

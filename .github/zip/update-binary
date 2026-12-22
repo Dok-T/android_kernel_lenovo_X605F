@@ -23,10 +23,10 @@ if [ -z "$DIR" ]; then
   esac
   if [ "$(getprop ro.crypto.state)" = encrypted ]; then
     ui " "
-    ui "WARNING: data is encrypted. This kernel cannot read data"
-    ui "encrypted by the Lenovo ROM (no req-crypt): Android will"
-    ui "not finish starting. If it offers a reset, refuse it and"
-    ui "put the old boot image back."
+    ui "WARNING: data is encrypted. This kernel reads data of the"
+    ui "Lenovo ROM with new code, never tried on a tablet: an error"
+    ui "can damage data. Have a backup on a PC. If Android offers a"
+    ui "reset, refuse it and put the old boot image back."
     ui " "
   fi
 fi

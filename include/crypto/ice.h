@@ -102,6 +102,16 @@ enum ice_crypto_data_unit {
 	ICE_CRYPTO_DATA_UNIT_64_KB          = 7,
 };
 
+/*
+ * Key slot of the full disk encryption. The user space made for the 3.18
+ * msm kernels names slot 0 in the req-crypt table, later ones use slot 31.
+ */
+#ifdef CONFIG_DM_REQ_CRYPT
+#define ICE_FDE_KEY_INDEX 0
+#else
+#define ICE_FDE_KEY_INDEX 31
+#endif
+
 struct qcom_ice_variant_ops *qcom_ice_get_variant_ops(struct device_node *node);
 struct platform_device *qcom_ice_get_pdevice(struct device_node *node);
 
@@ -135,6 +145,8 @@ static inline struct list_head *get_ice_dev_list(void)
 
 struct qcom_ice_variant_ops {
 	const char *name;
+	int (*init)(struct platform_device *device_init, void *host_data,
+		    ice_error_cb error_cb);
 	int (*reset)(struct platform_device *device_reset);
 	int (*resume)(struct platform_device *device_resume);
 	int (*suspend)(struct platform_device *device_suspend);
@@ -143,6 +155,7 @@ struct qcom_ice_variant_ops {
 	int (*config_end)(struct platform_device *pdev,
 			  struct request *req);
 	int (*status)(struct platform_device *device_status);
+	bool (*bypassed)(struct platform_device *pdev);
 	void (*debug)(struct platform_device *device_debug);
 };
 #endif /* _QCOM_INLINE_CRYPTO_ENGINE_H_ */
