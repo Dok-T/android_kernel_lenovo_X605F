@@ -214,6 +214,7 @@ struct sdhci_msm_pltfm_data {
 	u32 ice_clk_max;
 	u32 ice_clk_min;
 	int sd_vdd_en;
+	int bridge_pwr_gpio; /* power of the BH201 bridge to the microSD */
 };
 
 struct sdhci_msm_bus_vote {

@@ -2387,6 +2387,15 @@ struct sdhci_msm_pltfm_data *sdhci_msm_populate_pdata(struct device *dev,
 	if (of_get_property(np, "qcom,nonhotplug", NULL))
 		pdata->nonhotplug = true;
 
+	pdata->bridge_pwr_gpio = of_get_named_gpio(np,
+					"lenovo,sd-bridge-power-gpio", 0);
+	if (gpio_is_valid(pdata->bridge_pwr_gpio) &&
+	    devm_gpio_request_one(dev, pdata->bridge_pwr_gpio,
+				  GPIOF_OUT_INIT_LOW, "sd-bridge-power")) {
+		dev_err(dev, "cannot get the SD bridge power GPIO\n");
+		goto out;
+	}
+
 	pdata->largeaddressbus =
 		of_property_read_bool(np, "qcom,large-address-bus");
 
@@ -3226,6 +3235,9 @@ static irqreturn_t sdhci_msm_pwr_irq(int irq, void *data)
 
 	/* Handle BUS ON/OFF*/
 	if (irq_status & CORE_PWRCTL_BUS_ON) {
+		if (gpio_is_valid(msm_host->pdata->bridge_pwr_gpio))
+			gpio_set_value_cansleep(
+				msm_host->pdata->bridge_pwr_gpio, 1);
 		ret = sdhci_msm_setup_vreg(msm_host->pdata, true, false);
 		if (!ret) {
 			ret = sdhci_msm_setup_pins(msm_host->pdata, true);
@@ -3241,7 +3253,11 @@ static irqreturn_t sdhci_msm_pwr_irq(int irq, void *data)
 		io_level = REQ_IO_HIGH;
 	}
 	if (irq_status & CORE_PWRCTL_BUS_OFF) {
-		if (msm_host->pltfm_init_done)
+		/* As Lenovo: cut the bridge, not the regulator behind it */
+		if (gpio_is_valid(msm_host->pdata->bridge_pwr_gpio))
+			gpio_set_value_cansleep(
+				msm_host->pdata->bridge_pwr_gpio, 0);
+		else if (msm_host->pltfm_init_done)
 			ret = sdhci_msm_setup_vreg(msm_host->pdata,
 					false, false);
 		if (!ret) {
@@ -3978,7 +3994,14 @@ static void sdhci_msm_set_clock(struct sdhci_host *host, unsigned int clock)
 
 	curr_pwrsave = !!(readl_relaxed(host->ioaddr +
 	msm_host_offset->CORE_VENDOR_SPEC) & CORE_CLK_PWRSAVE);
-	if ((clock > 400000) && !curr_pwrsave)
+	if (gpio_is_valid(msm_host->pdata->bridge_pwr_gpio)) {
+		/* The BH201 bridge needs a free-running clock */
+		if (curr_pwrsave)
+			writel_relaxed(readl_relaxed(host->ioaddr +
+					msm_host_offset->CORE_VENDOR_SPEC)
+					& ~CORE_CLK_PWRSAVE, host->ioaddr +
+					msm_host_offset->CORE_VENDOR_SPEC);
+	} else if ((clock > 400000) && !curr_pwrsave)
 		writel_relaxed(readl_relaxed(host->ioaddr +
 				msm_host_offset->CORE_VENDOR_SPEC)
 				| CORE_CLK_PWRSAVE, host->ioaddr +
@@ -5696,6 +5719,8 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 	host->quirks2 |= SDHCI_QUIRK2_USE_RESERVED_MAX_TIMEOUT;
 	host->quirks2 |= SDHCI_QUIRK2_NON_STANDARD_TUNING;
 	host->quirks2 |= SDHCI_QUIRK2_USE_PIO_FOR_EMMC_TUNING;
+	if (of_property_read_bool(pdev->dev.of_node, "no-1-8-v"))
+		host->quirks2 |= SDHCI_QUIRK2_NO_1_8_V;
 
 	if (host->quirks2 & SDHCI_QUIRK2_ALWAYS_USE_BASE_CLOCK)
 		host->quirks2 |= SDHCI_QUIRK2_DIVIDE_TOUT_BY_4;
