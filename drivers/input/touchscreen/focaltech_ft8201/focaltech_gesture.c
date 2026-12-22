@@ -271,7 +271,7 @@ int fts_create_gesture_sysfs(struct i2c_client *client)
 *****************************************************************************/
 static void fts_gesture_report(struct input_dev *input_dev, int gesture_id)
 {
-    int gesture;
+    int gesture = -1;
 
     FTS_FUNC_ENTER();
     FTS_INFO("fts gesture_id==0x%x ", gesture_id);
