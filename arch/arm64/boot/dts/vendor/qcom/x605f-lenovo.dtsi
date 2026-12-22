@@ -13,6 +13,32 @@
 #include "dsi-panel-boe-ft8201-1080p-video.dtsi"
 #include "dsi-panel-inx-ft8201-1080p-video.dtsi"
 
+/*
+ * msm8953_m10.dtsi: first-stage mount of system and vendor with "verify",
+ * as the stock and LineageOS 16 3.18 kernels do. The X605F has neither a
+ * vbmeta nor a dtbo partition, and the LineageOS 16 ramdisk fstab mounts
+ * neither /system nor /vendor, so drop the MTP vbmeta node (which selects
+ * the AVB 2.0 first-stage path) and add the system entry.
+ */
+&firmware {
+	android {
+		/delete-node/ vbmeta;
+		fstab {
+			vendor {
+				fsmgr_flags = "wait,verify";
+			};
+			system {
+				compatible = "android,system";
+				dev = "/dev/block/platform/soc/7824900.sdhci/by-name/system";
+				type = "ext4";
+				mnt_flags = "ro,barrier=1,discard";
+				fsmgr_flags = "wait,verify";
+				status = "ok";
+			};
+		};
+	};
+};
+
 /* msm8953_m10.dtsi: larger other_ext region (stock log: 0x84500000, 35 MiB) */
 &other_ext_mem {
 	reg = <0x0 0x84500000 0x0 0x2300000>;
