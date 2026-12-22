@@ -327,6 +327,7 @@ struct sdhci_msm_host {
 	bool vbias_skip_wa;
 	struct reset_control *core_reset;
 	u32 minor;
+	struct sdhci_msm_bh201 *bh201; /* bridge to the microSD, or NULL */
 };
 
 extern char *saved_command_line;
@@ -341,5 +342,26 @@ void sdhci_msm_pm_qos_cpu_vote(struct sdhci_host *host,
 		struct sdhci_msm_pm_qos_latency *latency, int cpu);
 bool sdhci_msm_pm_qos_cpu_unvote(struct sdhci_host *host, int cpu, bool async);
 
+#ifdef CONFIG_MMC_SDHCI_MSM_BH201
+int sdhci_msm_bridge_tuning(struct sdhci_host *host);
+int sdhci_msm_bh201_init(struct sdhci_host *host);
+void sdhci_msm_bh201_power(struct sdhci_host *host, bool on);
+void sdhci_msm_bh201_irq(struct sdhci_host *host, u32 intmask);
+int sdhci_msm_bh201_execute_tuning(struct sdhci_host *host, u32 opcode);
+#else
+static inline int sdhci_msm_bh201_init(struct sdhci_host *host)
+{
+	/* No UHS without the tuning of the bridge */
+	host->quirks2 |= SDHCI_QUIRK2_NO_1_8_V;
+	return 0;
+}
+static inline void sdhci_msm_bh201_power(struct sdhci_host *host, bool on) {}
+static inline void sdhci_msm_bh201_irq(struct sdhci_host *host, u32 intmask) {}
+static inline int sdhci_msm_bh201_execute_tuning(struct sdhci_host *host,
+						 u32 opcode)
+{
+	return 0;
+}
+#endif
 
 #endif /* __SDHCI_MSM_H__ */

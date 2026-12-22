@@ -1422,6 +1422,9 @@ int sdhci_msm_execute_tuning(struct sdhci_host *host, u32 opcode)
 	int sts_retry;
 	u8 last_good_phase = 0;
 
+	if (msm_host->bh201)
+		return sdhci_msm_bh201_execute_tuning(host, opcode);
+
 	/*
 	 * Tuning is required for SDR104, HS200 and HS400 cards and
 	 * if clock frequency is greater than 100MHz in these modes.
@@ -1657,6 +1660,95 @@ out:
 	pr_debug("%s: Exit %s, err(%d)\n", mmc_hostname(mmc), __func__, rc);
 	return rc;
 }
+
+#ifdef CONFIG_MMC_SDHCI_MSM_BH201
+/*
+ * Phase of the host for SDR104 behind the BH201 bridge, as Lenovo: the bridge
+ * counts the CMD19, so no other command may be sent between them.
+ */
+int sdhci_msm_bridge_tuning(struct sdhci_host *host)
+{
+	struct sdhci_pltfm_host *pltfm_host = sdhci_priv(host);
+	struct sdhci_msm_host *msm_host = pltfm_host->priv;
+	u8 phases[NUM_TUNING_PHASES];
+	unsigned int size = sizeof(tuning_block_64);
+	int tries, count, phase, rc;
+	u8 *buf;
+
+	if (host->clock <= CORE_FREQ_100MHZ)
+		return 0;
+
+	buf = kmalloc(size, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+
+	sdhci_msm_exit_dbg_mode(host);
+	for (tries = 0; tries < 3; tries++) {
+		count = 0;
+		rc = msm_init_cm_dll(host, DLL_INIT_NORMAL);
+		if (rc)
+			goto out;
+
+		for (phase = 0; phase < NUM_TUNING_PHASES; phase++) {
+			struct mmc_command cmd = {0};
+			struct mmc_data data = {0};
+			struct mmc_request mrq = {
+				.cmd = &cmd,
+				.data = &data
+			};
+			struct scatterlist sg;
+
+			rc = msm_config_cm_dll_phase(host, phase);
+			if (rc)
+				goto out;
+
+			cmd.opcode = MMC_SEND_TUNING_BLOCK;
+			cmd.flags = MMC_RSP_R1 | MMC_CMD_ADTC;
+			data.blksz = size;
+			data.blocks = 1;
+			data.flags = MMC_DATA_READ;
+			data.timeout_ns = 30 * NSEC_PER_MSEC;
+			data.sg = &sg;
+			data.sg_len = 1;
+			sg_init_one(&sg, buf, size);
+			memset(buf, 0, size);
+			mmc_wait_for_req(host->mmc, &mrq);
+
+			if (!cmd.error && !data.error &&
+			    !memcmp(buf, tuning_block_64, size)) {
+				phases[count++] = phase;
+				continue;
+			}
+			host->ops->reset(host,
+					 SDHCI_RESET_CMD | SDHCI_RESET_DATA);
+			if (cmd.error == -ETIMEDOUT && !phase) {
+				rc = -ETIMEDOUT;
+				goto out;
+			}
+		}
+		if (count)
+			break;
+	}
+
+	if (!count) {
+		rc = -EIO;
+		goto out;
+	}
+	rc = msm_find_most_appropriate_phase(host, phases, count);
+	if (rc < 0)
+		goto out;
+	phase = rc;
+	rc = msm_config_cm_dll_phase(host, phase);
+	if (rc)
+		goto out;
+	msm_host->saved_tuning_phase = phase;
+	msm_host->tuning_done = true;
+out:
+	sdhci_msm_enter_dbg_mode(host);
+	kfree(buf);
+	return rc;
+}
+#endif
 
 static int sdhci_msm_setup_gpio(struct sdhci_msm_pltfm_data *pdata, bool enable)
 {
@@ -2507,6 +2599,8 @@ static u32 sdhci_msm_cqe_irq(struct sdhci_host *host, u32 intmask)
 	int data_error = 0;
 	u32 mask;
 
+	sdhci_msm_bh201_irq(host, intmask);
+
 	if (!sdhci_cqe_irq(host, intmask, &cmd_error, &data_error))
 		return intmask;
 
@@ -3235,9 +3329,11 @@ static irqreturn_t sdhci_msm_pwr_irq(int irq, void *data)
 
 	/* Handle BUS ON/OFF*/
 	if (irq_status & CORE_PWRCTL_BUS_ON) {
-		if (gpio_is_valid(msm_host->pdata->bridge_pwr_gpio))
+		if (gpio_is_valid(msm_host->pdata->bridge_pwr_gpio)) {
+			sdhci_msm_bh201_power(host, true);
 			gpio_set_value_cansleep(
 				msm_host->pdata->bridge_pwr_gpio, 1);
+		}
 		ret = sdhci_msm_setup_vreg(msm_host->pdata, true, false);
 		if (!ret) {
 			ret = sdhci_msm_setup_pins(msm_host->pdata, true);
@@ -3254,12 +3350,14 @@ static irqreturn_t sdhci_msm_pwr_irq(int irq, void *data)
 	}
 	if (irq_status & CORE_PWRCTL_BUS_OFF) {
 		/* As Lenovo: cut the bridge, not the regulator behind it */
-		if (gpio_is_valid(msm_host->pdata->bridge_pwr_gpio))
+		if (gpio_is_valid(msm_host->pdata->bridge_pwr_gpio)) {
+			sdhci_msm_bh201_power(host, false);
 			gpio_set_value_cansleep(
 				msm_host->pdata->bridge_pwr_gpio, 0);
-		else if (msm_host->pltfm_init_done)
+		} else if (msm_host->pltfm_init_done) {
 			ret = sdhci_msm_setup_vreg(msm_host->pdata,
 					false, false);
+		}
 		if (!ret) {
 			ret = sdhci_msm_setup_pins(msm_host->pdata, false);
 			ret |= sdhci_msm_set_vdd_io_vol(msm_host->pdata,
@@ -5721,6 +5819,11 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 	host->quirks2 |= SDHCI_QUIRK2_USE_PIO_FOR_EMMC_TUNING;
 	if (of_property_read_bool(pdev->dev.of_node, "no-1-8-v"))
 		host->quirks2 |= SDHCI_QUIRK2_NO_1_8_V;
+	if (gpio_is_valid(msm_host->pdata->bridge_pwr_gpio)) {
+		ret = sdhci_msm_bh201_init(host);
+		if (ret)
+			goto vreg_deinit;
+	}
 
 	if (host->quirks2 & SDHCI_QUIRK2_ALWAYS_USE_BASE_CLOCK)
 		host->quirks2 |= SDHCI_QUIRK2_DIVIDE_TOUT_BY_4;
@@ -5774,7 +5877,9 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 	msm_host->mmc->caps2 |= msm_host->pdata->caps2;
 	msm_host->mmc->caps2 |= MMC_CAP2_BOOTPART_NOACC;
 	msm_host->mmc->caps2 |= MMC_CAP2_HS400_POST_TUNING;
-	msm_host->mmc->caps2 |= MMC_CAP2_CLK_SCALE;
+	/* The BH201 bridge is tuned for one clock only */
+	if (!gpio_is_valid(msm_host->pdata->bridge_pwr_gpio))
+		msm_host->mmc->caps2 |= MMC_CAP2_CLK_SCALE;
 	msm_host->mmc->caps2 |= MMC_CAP2_SANITIZE;
 	msm_host->mmc->caps2 |= MMC_CAP2_MAX_DISCARD_SIZE;
 	msm_host->mmc->caps2 |= MMC_CAP2_SLEEP_AWAKE;

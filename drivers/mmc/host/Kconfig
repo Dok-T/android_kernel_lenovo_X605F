@@ -467,6 +467,18 @@ config MMC_SDHCI_MSM
 
 	  If unsure, say N.
 
+config MMC_SDHCI_MSM_BH201
+	bool "Bayhub BH201 bridge to the microSD (Lenovo TB-X605F)"
+	depends on MMC_SDHCI_MSM
+	help
+	  The Lenovo TB-X605F has a Bayhub BH201 bridge between the SDHCI
+	  controller and the microSD. This adds its configuration and its
+	  tuning, needed for the UHS-I modes. Without it, the card works in
+	  high speed (50 MHz, 3.3 V).
+
+	  It is used only with the devicetree property
+	  lenovo,sd-bridge-power-gpio. If unsure, say N.
+
 config MMC_MXC
 	tristate "Freescale i.MX21/27/31 or MPC512x Multimedia Card support"
 	depends on ARCH_MXC || PPC_MPC512x
