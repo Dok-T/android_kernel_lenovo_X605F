@@ -99,6 +99,15 @@ struct smbchg_version_tables {
 	int				rchg_thr_mv;
 };
 
+enum sw_jeita_state {
+	SW_JEITA_UNKNOWN = 0,
+	SW_JEITA_COLD,		/* <= 0 C: no charging, 4.10 V */
+	SW_JEITA_COOL,		/* 0 to 15 C: 4.40 V, 1.4 A */
+	SW_JEITA_NORMAL,	/* 15 to 45 C: device tree float and current */
+	SW_JEITA_WARM,		/* 45 to 50 C: 4.10 V, 2.4 A */
+	SW_JEITA_HOT,		/* > 50 C: no charging, 4.10 V */
+};
+
 struct smbchg_chip {
 	struct device			*dev;
 	struct platform_device		*pdev;
@@ -256,6 +265,10 @@ struct smbchg_chip {
 	struct smbchg_regulator		ext_otg_vreg;
 	struct work_struct		usb_set_online_work;
 	struct delayed_work		vfloat_adjust_work;
+	bool				sw_jeita_enabled;
+	enum sw_jeita_state		sw_jeita_state;
+	int				sw_jeita_vfloat_mv;
+	struct delayed_work		sw_jeita_work;
 	struct delayed_work		hvdcp_det_work;
 	spinlock_t			sec_access_lock;
 	struct mutex			therm_lvl_lock;
@@ -416,6 +429,27 @@ enum wake_reason {
 #define HVDCP_PMIC_VOTER	"HVDCP_PMIC_VOTER"
 #define HVDCP_OTG_VOTER		"HVDCP_OTG_VOTER"
 #define HVDCP_PULSING_VOTER	"HVDCP_PULSING_VOTER"
+
+/*
+ * Lenovo TB-X605F software JEITA, ported from the Lenovo 3.18.120 charger
+ * (SW_JEITA in drivers/power/qpnp-smbcharger.c). Enabled by the
+ * "lenovo,sw-jeita" device tree property. Temperatures in deci-degC.
+ */
+#define SW_JEITA_VOTER		"SW_JEITA_VOTER"
+#define SW_JEITA_COLD_DECIDEGC		0
+#define SW_JEITA_COLD_EXIT_DECIDEGC	20
+#define SW_JEITA_COOL_DECIDEGC		150
+#define SW_JEITA_COOL_ENTER_DECIDEGC	140
+#define SW_JEITA_COOL_EXIT_DECIDEGC	160
+#define SW_JEITA_NORMAL_DECIDEGC	450
+#define SW_JEITA_WARM_EXIT_DECIDEGC	440
+#define SW_JEITA_WARM_ENTER_DECIDEGC	460
+#define SW_JEITA_WARM_DECIDEGC		500
+#define SW_JEITA_HOT_EXIT_DECIDEGC	480
+#define SW_JEITA_REDUCED_FV_MV		4100
+#define SW_JEITA_COOL_FCC_MA		1400
+#define SW_JEITA_WARM_FCC_MA		2400
+#define SW_JEITA_PERIOD_MS		10000
 
 static const unsigned int smbchg_extcon_cable[] = {
 	EXTCON_USB,
@@ -1137,7 +1171,25 @@ static int get_prop_batt_health(struct smbchg_chip *chip)
 		return POWER_SUPPLY_HEALTH_OVERHEAT;
 	else if (chip->batt_cold)
 		return POWER_SUPPLY_HEALTH_COLD;
-	else if (chip->batt_warm)
+
+	if (chip->sw_jeita_enabled) {
+		switch (chip->sw_jeita_state) {
+		case SW_JEITA_HOT:
+			return POWER_SUPPLY_HEALTH_OVERHEAT;
+		case SW_JEITA_COLD:
+			return POWER_SUPPLY_HEALTH_COLD;
+		case SW_JEITA_WARM:
+			return POWER_SUPPLY_HEALTH_WARM;
+		case SW_JEITA_COOL:
+			return POWER_SUPPLY_HEALTH_COOL;
+		case SW_JEITA_NORMAL:
+			return POWER_SUPPLY_HEALTH_GOOD;
+		default:
+			break;
+		}
+	}
+
+	if (chip->batt_warm)
 		return POWER_SUPPLY_HEALTH_WARM;
 	else if (chip->batt_cool)
 		return POWER_SUPPLY_HEALTH_COOL;
@@ -4479,6 +4531,137 @@ extern void ist30xx_set_ta_mode(bool mode);
 int set_usb_charge_mode_par = 0;
 #endif
 
+static enum sw_jeita_state sw_jeita_next_state(enum sw_jeita_state last,
+						int temp)
+{
+	enum sw_jeita_state next;
+
+	if (temp <= SW_JEITA_COLD_DECIDEGC)
+		next = SW_JEITA_COLD;
+	else if (temp <= SW_JEITA_COOL_DECIDEGC)
+		next = SW_JEITA_COOL;
+	else if (temp <= SW_JEITA_NORMAL_DECIDEGC)
+		next = SW_JEITA_NORMAL;
+	else if (temp <= SW_JEITA_WARM_DECIDEGC)
+		next = SW_JEITA_WARM;
+	else
+		next = SW_JEITA_HOT;
+
+	/* Lenovo hysteresis: stay in the last state near each boundary */
+	switch (next) {
+	case SW_JEITA_COOL:
+		if (last == SW_JEITA_COLD && temp <= SW_JEITA_COLD_EXIT_DECIDEGC)
+			next = last;
+		else if (last == SW_JEITA_NORMAL
+				&& temp >= SW_JEITA_COOL_ENTER_DECIDEGC)
+			next = last;
+		break;
+	case SW_JEITA_NORMAL:
+		if (last == SW_JEITA_COOL && temp <= SW_JEITA_COOL_EXIT_DECIDEGC)
+			next = last;
+		else if (last == SW_JEITA_WARM
+				&& temp >= SW_JEITA_WARM_EXIT_DECIDEGC)
+			next = last;
+		break;
+	case SW_JEITA_WARM:
+		if (last == SW_JEITA_NORMAL
+				&& temp <= SW_JEITA_WARM_ENTER_DECIDEGC)
+			next = last;
+		else if (last == SW_JEITA_HOT
+				&& temp >= SW_JEITA_HOT_EXIT_DECIDEGC)
+			next = last;
+		break;
+	default:
+		break;
+	}
+
+	return next;
+}
+
+static int sw_jeita_apply(struct smbchg_chip *chip, enum sw_jeita_state state)
+{
+	int rc = 0, vfloat_mv = chip->sw_jeita_vfloat_mv;
+	bool suspend = false;
+
+	switch (state) {
+	case SW_JEITA_COLD:
+	case SW_JEITA_HOT:
+		suspend = true;
+		vfloat_mv = min(vfloat_mv, SW_JEITA_REDUCED_FV_MV);
+		break;
+	case SW_JEITA_COOL:
+		rc = vote(chip->fcc_votable, SW_JEITA_VOTER, true,
+				SW_JEITA_COOL_FCC_MA);
+		break;
+	case SW_JEITA_WARM:
+		vfloat_mv = min(vfloat_mv, SW_JEITA_REDUCED_FV_MV);
+		rc = vote(chip->fcc_votable, SW_JEITA_VOTER, true,
+				SW_JEITA_WARM_FCC_MA);
+		break;
+	default:
+		rc = vote(chip->fcc_votable, SW_JEITA_VOTER, false, 0);
+		break;
+	}
+
+	/* Stop charging before lowering the float voltage, resume after */
+	if (suspend)
+		rc |= vote(chip->battchg_suspend_votable, SW_JEITA_VOTER,
+				true, 0);
+	if (vfloat_mv > 0 && chip->vfloat_mv != vfloat_mv)
+		rc |= smbchg_float_voltage_set(chip, vfloat_mv);
+	if (!suspend)
+		rc |= vote(chip->battchg_suspend_votable, SW_JEITA_VOTER,
+				false, 0);
+
+	return rc;
+}
+
+static void sw_jeita_work(struct work_struct *work)
+{
+	struct smbchg_chip *chip = container_of(work, struct smbchg_chip,
+				sw_jeita_work.work);
+	enum sw_jeita_state next;
+	int temp, rc;
+
+	if (!is_usb_present(chip) && !is_dc_present(chip)) {
+		if (chip->sw_jeita_state != SW_JEITA_UNKNOWN) {
+			chip->sw_jeita_state = SW_JEITA_UNKNOWN;
+			sw_jeita_apply(chip, SW_JEITA_UNKNOWN);
+			pr_smb(PR_STATUS, "sw jeita: no charger, reset\n");
+		}
+		return;
+	}
+
+	/* Keep the last state when the fuel gauge cannot be read */
+	rc = get_property_from_fg(chip, POWER_SUPPLY_PROP_TEMP, &temp);
+	if (rc) {
+		pr_smb(PR_STATUS, "sw jeita: no temperature rc = %d\n", rc);
+		goto reschedule;
+	}
+
+	next = sw_jeita_next_state(chip->sw_jeita_state, temp);
+	if (next != chip->sw_jeita_state) {
+		rc = sw_jeita_apply(chip, next);
+		pr_info("smbcharger: sw jeita %d -> %d at %d decidegC rc = %d\n",
+				chip->sw_jeita_state, next, temp, rc);
+		if (!rc) {
+			chip->sw_jeita_state = next;
+			if (chip->batt_psy)
+				power_supply_changed(chip->batt_psy);
+		}
+	}
+
+reschedule:
+	schedule_delayed_work(&chip->sw_jeita_work,
+			msecs_to_jiffies(SW_JEITA_PERIOD_MS));
+}
+
+static void sw_jeita_kick(struct smbchg_chip *chip)
+{
+	if (chip->sw_jeita_enabled)
+		mod_delayed_work(system_wq, &chip->sw_jeita_work, 0);
+}
+
 static void handle_usb_removal(struct smbchg_chip *chip)
 {
 	struct power_supply *parallel_psy = get_parallel_psy(chip);
@@ -4494,6 +4677,7 @@ static void handle_usb_removal(struct smbchg_chip *chip)
 
 	pr_smb(PR_STATUS, "triggered\n");
 	smbchg_aicl_deglitch_wa_check(chip);
+	sw_jeita_kick(chip);
 	/* Clear the OV detected status set before */
 	if (chip->usb_ov_det)
 		chip->usb_ov_det = false;
@@ -4621,6 +4805,7 @@ static void handle_usb_insertion(struct smbchg_chip *chip)
 	}
 
 	smbchg_detect_parallel_charger(chip);
+	sw_jeita_kick(chip);
 
 	if (chip->parallel.avail && chip->aicl_done_irq
 			&& !chip->enable_aicl_wake) {
@@ -6336,6 +6521,7 @@ static irqreturn_t dcin_uv_handler(int irq, void *_chip)
 		smbchg_charging_status_change(chip);
 		smbchg_aicl_deglitch_wa_check(chip);
 		chip->vbat_above_headroom = false;
+		sw_jeita_kick(chip);
 	}
 
 	return IRQ_HANDLED;
@@ -6749,6 +6935,10 @@ static inline int get_bpd(const char *name)
 #define INPUT_MISSING_POLLER_EN_BIT	BIT(3)
 #define CHGR_CCMP_CFG			0xFA
 #define JEITA_TEMP_HARD_LIMIT_BIT	BIT(5)
+/* Lenovo clears bits 3:0 with SW JEITA so that the PMIC soft-limit
+ * compensation does not stack on the software policy.
+ */
+#define JEITA_SOFT_COMP_MASK		SMB_MASK(3, 0)
 #define HVDCP_ADAPTER_SEL_MASK		SMB_MASK(5, 4)
 #define HVDCP_ADAPTER_SEL_9V_BIT	BIT(4)
 #define HVDCP_AUTH_ALG_EN_BIT		BIT(6)
@@ -7039,7 +7229,8 @@ static int smbchg_hw_init(struct smbchg_chip *chip)
 	if (chip->jeita_temp_hard_limit >= 0) {
 		rc = smbchg_sec_masked_write(chip,
 			chip->chgr_base + CHGR_CCMP_CFG,
-			JEITA_TEMP_HARD_LIMIT_BIT,
+			JEITA_TEMP_HARD_LIMIT_BIT |
+			(chip->sw_jeita_enabled ? JEITA_SOFT_COMP_MASK : 0),
 			chip->jeita_temp_hard_limit
 			? 0 : JEITA_TEMP_HARD_LIMIT_BIT);
 		if (rc < 0) {
@@ -7351,6 +7542,8 @@ static int smb_parse_dt(struct smbchg_chip *chip)
 	/* read boolean configuration properties */
 	chip->use_vfloat_adjustments = of_property_read_bool(node,
 						"qcom,autoadjust-vfloat");
+	chip->sw_jeita_enabled = of_property_read_bool(node,
+						"lenovo,sw-jeita");
 	chip->bmd_algo_disabled = of_property_read_bool(node,
 						"qcom,bmd-algo-disabled");
 	chip->iterm_disabled = of_property_read_bool(node,
@@ -8003,6 +8196,7 @@ static int smbchg_probe(struct platform_device *pdev)
 		chip->vchg_vadc_chan = NULL;
 	}
 
+	INIT_DELAYED_WORK(&chip->sw_jeita_work, sw_jeita_work);
 	chip->fcc_votable = create_votable("BATT_FCC",
 			VOTE_MIN,
 			set_fastchg_current_vote_cb, chip);
@@ -8281,6 +8475,8 @@ static int smbchg_probe(struct platform_device *pdev)
 	rerun_hvdcp_det_if_necessary(chip);
 
 	update_usb_status(chip, is_usb_present(chip), false);
+	chip->sw_jeita_vfloat_mv = chip->vfloat_mv;
+	sw_jeita_kick(chip);
 	dump_regs(chip);
 	dev_info(chip->dev,
 		"SMBCHG successfully probe Charger version=%s Revision DIG:%d.%d ANA:%d.%d batt=%d dc=%d usb=%d\n",
@@ -8297,6 +8493,7 @@ unregister_led_class:
 out:
 	handle_usb_removal(chip);
 votables_cleanup:
+	cancel_delayed_work_sync(&chip->sw_jeita_work);
 	if (chip->hvdcp_enable_votable)
 		destroy_votable(chip->hvdcp_enable_votable);
 	if (chip->aicl_deglitch_short_votable)
@@ -8324,6 +8521,7 @@ static int smbchg_remove(struct platform_device *pdev)
 {
 	struct smbchg_chip *chip = dev_get_drvdata(&pdev->dev);
 
+	cancel_delayed_work_sync(&chip->sw_jeita_work);
 	debugfs_remove_recursive(chip->debug_root);
 
 	destroy_votable(chip->aicl_deglitch_short_votable);

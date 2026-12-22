@@ -127,9 +127,11 @@
 	qcom,dc-psy-type = "Mains";
 	qcom,dc-psy-ma = <1500>;
 	qcom,fastchg-current-ma = <2400>;
-	/* The 3.18 board disabled the hard limit in conjunction with
-	 * Lenovo SW_JEITA. The 4.19 charger lacks that replacement.
+	/* Lenovo software JEITA (0/15/45/50 C), ported from the 3.18
+	 * charger. Stock 3.18 disabled the PMIC hard limit; here it stays
+	 * enabled as a backstop at the wider fuel gauge thresholds below.
 	 */
+	lenovo,sw-jeita;
 	qcom,jeita-temp-hard-limit = <1>;
 };
 
@@ -138,6 +140,13 @@
 	qcom,fg-iterm-ma = <250>;
 	qcom,fg-chg-iterm-ma = <200>;
 	qcom,fg-cutoff-voltage-mv = <3400>;
+	/* Align the soft limits with the software JEITA windows and keep
+	 * the hard limits outside them as a hardware backstop.
+	 */
+	qcom,cool-bat-decidegc = <150>;
+	qcom,warm-bat-decidegc = <450>;
+	qcom,cold-bat-decidegc = <0>;
+	qcom,hot-bat-decidegc = <550>;
 };
 
 &wled {

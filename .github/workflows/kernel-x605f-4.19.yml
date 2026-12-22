@@ -58,15 +58,18 @@ jobs:
           oc=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f-oc.dtb
           test -s "$oc" && ! cmp -s "$dtb" "$oc" || exit 1
           charger=/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,qpnp-smbcharger
+          fg=/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,fg
           cpu=/soc/qcom,cpu-clock-8953@b116000
           gpu=/soc/qcom,kgsl-3d0@1c00000/qcom,gpu-pwrlevels/qcom,gpu-pwrlevel@0
           check_board() {
             local tree="$1" max_cpu="$2" max_gpu="$3" rates
             test "$(fdtget -t u "$tree" "$charger" qcom,jeita-temp-hard-limit)" = 1
+            fdtget -t s "$tree" "$charger" lenovo,sw-jeita > /dev/null
+            test "$(fdtget -t i "$tree" "$fg" qcom,cold-bat-decidegc) $(fdtget -t i "$tree" "$fg" qcom,hot-bat-decidegc)" = "0 550"
             rates=$(fdtget -t u "$tree" "$cpu" qcom,speed6-bin-v0-cl)
             test "$(awk '{print $(NF-1)}' <<< "$rates")" = "$max_cpu"
             test "$(fdtget -t u "$tree" "$gpu" qcom,gpu-freq)" = "$max_gpu"
-            echo "Verified $tree: JEITA hard limit, CPU bin 6 $max_cpu Hz, GPU $max_gpu Hz"
+            echo "Verified $tree: SW JEITA, JEITA hard limit 0/55 C, CPU bin 6 $max_cpu Hz, GPU $max_gpu Hz"
           }
           check_board "$dtb" 1804800000 600000000
           check_board "$oc" 2016000000 650000000
