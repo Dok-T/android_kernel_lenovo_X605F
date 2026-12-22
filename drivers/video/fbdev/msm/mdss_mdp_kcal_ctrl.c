@@ -529,6 +529,11 @@ static int kcal_ctrl_probe(struct platform_device *pdev)
 {
 	int ret;
 	struct kcal_lut_data *lut_data;
+	struct mdss_data_type *mdata = mdss_mdp_get_mdata();
+
+	/* The display may probe later, or fail */
+	if (!mdata || !mdata->mdss_util || !mdata->mdss_util->mdp_probe_done)
+		return -EPROBE_DEFER;
 
 	lut_data = devm_kzalloc(&pdev->dev, sizeof(*lut_data), GFP_KERNEL);
 	if (!lut_data) {
