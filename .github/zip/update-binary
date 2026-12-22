@@ -1,0 +1,89 @@
+#!/sbin/sh
+# TB-X605F, kernel 4.19 for TWRP: replaces the kernel of the boot partition, whatever the ROM (Lenovo Android 9 or
+# LineageOS 16.0). The ramdisk stays. The old boot image is saved before anything is written.
+OUT=/proc/self/fd/$2
+ZIP=$3
+# X605F_TEST_* are only set by the CI test
+DIR=${X605F_TEST_DIR:-}
+BOOT=${X605F_TEST_BOOT:-/dev/block/bootdevice/by-name/boot}
+RUN=${X605F_TEST_RUN:-}
+SIZE=67108864
+T=$DIR/tmp/x605f-kernel
+
+ui() { printf 'ui_print %s\nui_print\n' "$1" >> "$OUT"; }
+die() { ui " "; ui "ERROR: $1"; ui "${2:-The boot partition was not changed.}"; rm -rf "$T"; exit 1; }
+sum() { sha256sum "$1" | cut -d ' ' -f 1; }
+
+ui "TB-X605F kernel @VERSION@"
+ui "Experimental. Keep a backup on a PC."
+if [ -z "$DIR" ]; then
+  case "$(getprop ro.product.device) $(getprop ro.build.product)" in
+    *X605F*) ;;
+    *) die "this is not a TB-X605F" ;;
+  esac
+  if [ "$(getprop ro.crypto.state)" = encrypted ]; then
+    ui " "
+    ui "WARNING: data is encrypted. This kernel cannot read data"
+    ui "encrypted by the Lenovo ROM (no req-crypt): Android will"
+    ui "not finish starting. If it offers a reset, refuse it and"
+    ui "put the old boot image back."
+    ui " "
+  fi
+fi
+
+rm -rf "$T"
+mkdir -p "$T/w" || die "no room in /tmp"
+cd "$T" || die "no room in /tmp"
+unzip -o -q "$ZIP" Image.gz-dtb magiskboot SHA256SUMS || die "the zip cannot be read"
+sha256sum -c SHA256SUMS > /dev/null 2>&1 || die "the zip is damaged, copy it again"
+chmod 755 magiskboot
+
+ui "- Reading the boot partition"
+dd if="$BOOT" of=old.img bs=1048576 2> /dev/null || die "the boot partition cannot be read"
+[ "$(wc -c < old.img)" -eq "$SIZE" ] || die "the boot partition is not 64 MiB"
+cd w || die "no room in /tmp"
+$RUN ../magiskboot unpack -n -h ../old.img > /dev/null 2>&1 || die "no valid boot image on the tablet"
+[ -s kernel ] && [ -s ramdisk.cpio ] && grep -q 'androidboot.hardware=qcom' header || die "unknown boot image"
+
+save=
+for d in "$DIR/external_sd" "$DIR/sdcard"; do
+  grep -q " $d " "${X605F_TEST_MOUNTS:-/proc/mounts}" || [ "$d" = "$DIR/sdcard" ] || continue
+  mkdir -p "$d/X605F-boot" 2> /dev/null || continue
+  old=$(sum ../old.img)
+  f=$d/X605F-boot/boot-$(printf %.8s "$old").img
+  [ -f "$f" ] && [ "$(sum "$f")" = "$old" ] || cp ../old.img "$f" 2> /dev/null
+  sync
+  if [ "$(sum "$f" 2> /dev/null)" = "$old" ]; then save=$f; break; fi
+  rm -f "$f"
+done
+[ -n "$save" ] || die "no room to save the old boot image (microSD or internal storage)"
+ui "- Old boot image saved: ${save#"$DIR"}"
+
+ui "- Replacing the kernel"
+# Image.gz-dtb has its own device tree
+rm -f kernel_dtb
+cp ../Image.gz-dtb kernel || die "no room in /tmp"
+# This kernel only has the configfs USB gadget: no ADB without it
+sed -e '/^cmdline=/s/ *androidboot\.usbconfigfs=[a-z]*//g' -e '/^cmdline=/s/ *$/ androidboot.usbconfigfs=true/' header > h && mv h header
+$RUN ../magiskboot repack -n ../old.img ../new.img > /dev/null 2>&1 || die "the new boot image cannot be made"
+cd ..
+$RUN ./magiskboot verify new.img > /dev/null 2>&1 || $RUN ./magiskboot sign-avb1 new.img > /dev/null 2>&1
+$RUN ./magiskboot verify new.img > /dev/null 2>&1 || die "the new boot image is not signed"
+[ "$(wc -c < new.img)" -eq "$SIZE" ] || die "the new boot image is not 64 MiB"
+mkdir c && cd c && $RUN ../magiskboot unpack -n -h ../new.img > /dev/null 2>&1 || die "the new boot image is not valid"
+cat kernel kernel_dtb 2> /dev/null | cmp -s - ../Image.gz-dtb || die "the kernel in the new boot image is wrong"
+cmp -s ramdisk.cpio ../w/ramdisk.cpio || die "the ramdisk in the new boot image is wrong"
+grep -q '^cmdline=.* androidboot.usbconfigfs=true$' header || die "the command line in the new boot image is wrong"
+cd ..
+
+ui "- Writing the boot partition"
+dd if=new.img of="$BOOT" bs=1048576 conv=notrunc 2> /dev/null && sync
+if ! cmp -s "$BOOT" new.img; then
+  dd if=old.img of="$BOOT" bs=1048576 conv=notrunc 2> /dev/null; sync
+  cmp -s "$BOOT" old.img && die "write failed" "The old boot image was put back."
+  die "write failed" "DO NOT RESTART. Install the saved image on Boot from TWRP first."
+fi
+ui "- Done and checked"
+ui "To go back: Install, Install Image, pick the saved image, Boot."
+rm -rf "$T"
+exit 0
