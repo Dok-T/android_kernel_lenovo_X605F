@@ -498,13 +498,6 @@ static void msm_restart_prepare(const char *cmd)
 	else
 		qpnp_pon_system_pwr_off(PON_POWER_OFF_HARD_RESET);
 
-	/*
-	 * The recovery kernel of the X605F does not reserve ramoops and would
-	 * overwrite it: start this kernel again, it shows the log in pstore.
-	 */
-	if (IS_ENABLED(CONFIG_MACH_LENOVO_X605F) && in_panic)
-		goto finish_set_restart_reason;
-
 	if (in_panic) {
 		// Reboot to recovery
 		qpnp_pon_set_restart_reason(
