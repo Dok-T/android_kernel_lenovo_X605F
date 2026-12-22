@@ -147,6 +147,8 @@
 	qcom,warm-bat-decidegc = <450>;
 	qcom,cold-bat-decidegc = <0>;
 	qcom,hot-bat-decidegc = <550>;
+	/* Lenovo battery ID quantization: 0 kohm or 100 kohm profile */
+	lenovo,batt-id-map;
 };
 
 &wled {

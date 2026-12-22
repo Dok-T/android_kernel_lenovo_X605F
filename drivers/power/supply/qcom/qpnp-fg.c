@@ -473,6 +473,7 @@ struct dischg_gain_soc {
 
 #define THERMAL_COEFF_N_BYTES		6
 struct fg_chip {
+	bool			lenovo_batt_id_map;
 	struct device		*dev;
 	struct platform_device	*pdev;
 	struct regmap		*regmap;
@@ -2314,6 +2315,22 @@ static int64_t get_batt_id(unsigned int battery_id_uv, u8 bid_info)
 	return battery_id_ohm;
 }
 
+/*
+ * Lenovo TB-X605F: the 3.18.120 get_batt_id() quantizes the resistor so
+ * that each pack matches its profile exactly: 1 ohm to under 50 kohm reads
+ * as 0 (4850 mAh "0k" profile), 50 to 450 kohm as 100 kohm (4940 mAh
+ * "100k" profile). Without it, a reading of 1100 ohm gives 1 kohm, which a
+ * 0 kohm profile with a percentage range can never match.
+ */
+static int64_t lenovo_quantize_batt_id(int64_t id_ohm)
+{
+	if (id_ohm >= 50000 && id_ohm <= 450000)
+		return 100000;
+	if (id_ohm > 0 && id_ohm < 50000)
+		return 0;
+	return id_ohm;
+}
+
 #define DEFAULT_TEMP_DEGC	250
 static int get_sram_prop_now(struct fg_chip *chip, unsigned int type)
 {
@@ -2322,9 +2339,12 @@ static int get_sram_prop_now(struct fg_chip *chip, unsigned int type)
 			fg_data[type].address, fg_data[type].offset,
 			fg_data[type].value);
 
-	if (type == FG_DATA_BATT_ID)
-		return get_batt_id(fg_data[type].value,
+	if (type == FG_DATA_BATT_ID) {
+		int64_t id = get_batt_id(fg_data[type].value,
 				fg_data[FG_DATA_BATT_ID_INFO].value);
+
+		return chip->lenovo_batt_id_map ? lenovo_quantize_batt_id(id) : id;
+	}
 
 	return fg_data[type].value;
 }
@@ -7135,6 +7155,8 @@ static int fg_of_init(struct fg_chip *chip)
 		rc = 0;
 	}
 
+	chip->lenovo_batt_id_map = of_property_read_bool(node,
+				"lenovo,batt-id-map");
 	chip->bad_batt_detection_en = of_property_read_bool(node,
 				"qcom,bad-battery-detection-enable");
 

@@ -65,6 +65,7 @@ jobs:
             local tree="$1" max_cpu="$2" max_gpu="$3" rates
             test "$(fdtget -t u "$tree" "$charger" qcom,jeita-temp-hard-limit)" = 1
             fdtget -t s "$tree" "$charger" lenovo,sw-jeita > /dev/null
+            fdtget -t s "$tree" "$fg" lenovo,batt-id-map > /dev/null
             test "$(fdtget -t i "$tree" "$fg" qcom,cold-bat-decidegc) $(fdtget -t i "$tree" "$fg" qcom,hot-bat-decidegc)" = "0 550"
             rates=$(fdtget -t u "$tree" "$cpu" qcom,speed6-bin-v0-cl)
             test "$(awk '{print $(NF-1)}' <<< "$rates")" = "$max_cpu"
