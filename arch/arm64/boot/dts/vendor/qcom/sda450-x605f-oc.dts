@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Experimental only. Build vendor/qcom/sda450-x605f-oc.dtb explicitly.
 // Keep the default Image.gz-dtb at stock clocks. Do not concatenate both DTBs.
+/* 2016, 1958.4 and 1804.8 MHz are above the 1689.6 MHz battery current limit cap */
+#define X605F_BCL_CPU_STATE	3
 #include "sda450-x605f.dts"
 #include "x605f-overclock.dtsi"
