@@ -39,6 +39,8 @@
 #include <linux/extcon.h>
 #include <linux/reset.h>
 #include <linux/clk/qcom.h>
+#include <linux/gpio.h>
+#include <linux/of_gpio.h>
 
 #include "power.h"
 #include "core.h"
@@ -300,6 +302,10 @@ struct dwc3_msm {
 
 	/* VBUS regulator for host mode */
 	struct regulator	*vbus_reg;
+	/* Lenovo TB-X605F: external boost, pogo and Type-C switch */
+	int			boost_en_gpio;
+	int			pogo_en_gpio;
+	int			typec_en_gpio;
 	int			vbus_retry_count;
 	bool			resume_pending;
 	atomic_t                pm_suspended;
@@ -3785,6 +3791,53 @@ static ssize_t usb_data_enabled_store(struct device *dev,
 }
 static DEVICE_ATTR_RW(usb_data_enabled);
 
+/*
+ * The Lenovo TB-X605F feeds VBUS in host mode from an external boost and from
+ * the pogo connector, and opens the Type-C charge path (active low) meanwhile.
+ */
+static int dwc3_msm_get_host_gpio(struct dwc3_msm *mdwc, const char *name,
+				  int *gpio)
+{
+	*gpio = of_get_named_gpio(mdwc->dev->of_node, name, 0);
+	if (*gpio == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
+	if (!gpio_is_valid(*gpio))
+		return 0;
+
+	return devm_gpio_request_one(mdwc->dev, *gpio, GPIOF_OUT_INIT_LOW,
+				     name);
+}
+
+static int dwc3_msm_get_host_gpios(struct dwc3_msm *mdwc)
+{
+	int ret, otg_flag;
+
+	ret = dwc3_msm_get_host_gpio(mdwc, "msmdwc,typec_en_pin",
+				     &mdwc->typec_en_gpio);
+	if (!ret)
+		ret = dwc3_msm_get_host_gpio(mdwc, "msmdwc,boost_en_pin",
+					     &mdwc->boost_en_gpio);
+	if (!ret)
+		ret = dwc3_msm_get_host_gpio(mdwc, "msmdwc,pogo_en_pin",
+					     &mdwc->pogo_en_gpio);
+	/* Lenovo only ever drives this one low */
+	if (!ret)
+		ret = dwc3_msm_get_host_gpio(mdwc, "msmdwc,otg_flag_pin",
+					     &otg_flag);
+
+	return ret;
+}
+
+static void dwc3_msm_host_power(struct dwc3_msm *mdwc, bool on)
+{
+	if (gpio_is_valid(mdwc->boost_en_gpio))
+		gpio_set_value_cansleep(mdwc->boost_en_gpio, on);
+	if (gpio_is_valid(mdwc->pogo_en_gpio))
+		gpio_set_value_cansleep(mdwc->pogo_en_gpio, on);
+	if (gpio_is_valid(mdwc->typec_en_gpio))
+		gpio_set_value_cansleep(mdwc->typec_en_gpio, on);
+}
+
 static int dwc3_msm_probe(struct platform_device *pdev)
 {
 	struct device_node *node = pdev->dev.of_node, *dwc3_node;
@@ -3832,6 +3885,13 @@ static int dwc3_msm_probe(struct platform_device *pdev)
 	ret = dwc3_msm_get_clk_gdsc(mdwc);
 	if (ret) {
 		dev_err(&pdev->dev, "error getting clock or gdsc.\n");
+		goto err;
+	}
+
+	ret = dwc3_msm_get_host_gpios(mdwc);
+	if (ret) {
+		if (ret != -EPROBE_DEFER)
+			dev_err(&pdev->dev, "host GPIO error %d\n", ret);
 		goto err;
 	}
 
@@ -4239,6 +4299,7 @@ static int dwc3_msm_remove(struct platform_device *pdev)
 
 	if (!IS_ERR_OR_NULL(mdwc->vbus_reg))
 		regulator_disable(mdwc->vbus_reg);
+	dwc3_msm_host_power(mdwc, false);
 
 	if (mdwc->wakeup_irq[HS_PHY_IRQ].irq)
 		disable_irq(mdwc->wakeup_irq[HS_PHY_IRQ].irq);
@@ -4386,6 +4447,7 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 	if (on) {
 		dev_dbg(mdwc->dev, "%s: turn on host\n", __func__);
 
+		dwc3_msm_host_power(mdwc, true);
 		mdwc->hs_phy->flags |= PHY_HOST_MODE;
 		pm_runtime_get_sync(mdwc->dev);
 		dbg_event(0xFF, "StrtHost gync",
@@ -4401,6 +4463,7 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 			ret = regulator_enable(mdwc->vbus_reg);
 		if (ret) {
 			dev_err(mdwc->dev, "unable to enable vbus_reg\n");
+			dwc3_msm_host_power(mdwc, false);
 			mdwc->hs_phy->flags &= ~PHY_HOST_MODE;
 			mdwc->ss_phy->flags &= ~PHY_HOST_MODE;
 			pm_runtime_put_sync(mdwc->dev);
@@ -4424,6 +4487,7 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 				__func__, ret);
 			if (!IS_ERR_OR_NULL(mdwc->vbus_reg))
 				regulator_disable(mdwc->vbus_reg);
+			dwc3_msm_host_power(mdwc, false);
 
 			mdwc->hs_phy->flags &= ~PHY_HOST_MODE;
 			mdwc->ss_phy->flags &= ~PHY_HOST_MODE;
@@ -4470,6 +4534,7 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 	} else {
 		dev_dbg(mdwc->dev, "%s: turn off host\n", __func__);
 
+		dwc3_msm_host_power(mdwc, false);
 		usb_unregister_atomic_notify(&mdwc->usbdev_nb);
 		if (!IS_ERR_OR_NULL(mdwc->vbus_reg))
 			ret = regulator_disable(mdwc->vbus_reg);
