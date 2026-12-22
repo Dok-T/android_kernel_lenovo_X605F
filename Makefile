@@ -889,6 +889,8 @@ endif
 ifdef CONFIG_LTO_CLANG
 ifdef CONFIG_THINLTO
 lto-clang-flags	:= -flto=thin
+# As mainline: an unchanged object is not optimized again by the next link
+KBUILD_LDFLAGS	+= --thinlto-cache-dir=$(objtree)/.thinlto-cache
 else
 lto-clang-flags	:= -flto
 endif
@@ -1487,7 +1489,7 @@ endif # CONFIG_MODULES
 # make distclean Remove editor backup files, patch leftover files and the like
 
 # Directories & files removed with 'make clean'
-CLEAN_DIRS  += $(MODVERDIR) include/ksym
+CLEAN_DIRS  += $(MODVERDIR) include/ksym .thinlto-cache
 
 # Directories & files removed with 'make mrproper'
 MRPROPER_DIRS  += include/config usr/include include/generated          \

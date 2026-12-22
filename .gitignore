@@ -142,3 +142,6 @@ Android.bp
 
 # Build output directory
 /out/
+
+# ThinLTO link cache
+/.thinlto-cache/

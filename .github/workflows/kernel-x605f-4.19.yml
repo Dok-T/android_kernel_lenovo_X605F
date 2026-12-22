@@ -28,6 +28,7 @@ jobs:
       # /proc/version: "Linux version 4.19.x-…-X605F-Dok-T-g<commit> (dokt@github)"
       KBUILD_BUILD_USER: dokt
       KBUILD_BUILD_HOST: github
+      CCACHE_DIR: /home/runner/.ccache
       CROSS_COMPILE: aarch64-linux-gnu-
       CROSS_COMPILE_ARM32: arm-linux-gnueabi-
     steps:
@@ -37,17 +38,29 @@ jobs:
       - name: Toolchain
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y bc bison build-essential flex clang llvm lld libssl-dev libelf-dev \
+          sudo apt-get install -y bc bison build-essential ccache flex clang llvm lld libssl-dev libelf-dev \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi device-tree-compiler python3
           clang --version | head -1
+      # Compiled objects (ccache) and optimized ones (ThinLTO, out/.thinlto-cache). Run 51191243233 without them:
+      # 9 min to compile, 4 min 30 for the link.
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.ccache
+            out/.thinlto-cache
+          key: kernel-4.19-${{ github.sha }}
+          restore-keys: kernel-4.19-
       - name: Build Image.gz-dtb, DTB and modules
         shell: bash
         run: |
           mkdir -p out dist
           exec > >(tee build.log) 2>&1
-          make O=out vendor/x605f_defconfig
+          ccache -M 2G
+          ccache -z
+          mk() { make O=out CC="ccache clang" "$@"; }
+          mk vendor/x605f_defconfig
           scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/vendor/x605f-peripherals.config
-          make O=out olddefconfig
+          mk olddefconfig
           grep -E '^CONFIG_(MSMB_CAMERA_LEGACY_DEFAULT|CAMERA_TAB5_M10|QPNP_FG|THERMAL_TSENS|DEFAULT_IOSCHED|USB_SIERRA_NET|CRYPTO_CRC32_ARM64_CE|PRONTO_WLAN|THINLTO|LTO_CLANG|ZRAM_DEFAULT_LZ4|TOUCHSCREEN_FTS_FT8201|MACH_LENOVO_X605F|ION_LEGACY|QCOM_KGSL|SCHED_WALT|CPU_FREQ_GOV_SCHEDUTIL|SXT316|INPUT_SXT316|MSM_DWC3|USB_DWC3_MSM|QPNP_SMBCHARGER|FB_MSM_MDSS|EXFAT_FS|HFSPLUS_FS|HFS_FS|ZRAM|CRYPTO_LZ4|SECURITY_SELINUX|UNMAP_KERNEL_AT_EL0)=' out/.config
           for opt in MACH_LENOVO_X605F TOUCHSCREEN_FTS_FT8201 FB_MSM_MDSS ZRAM_DEFAULT_LZ4 THINLTO LTO_CLANG \
               KSU KSU_MANUAL_HOOK APFS_FS ISO9660_FS UDF_FS BTRFS_FS XFS_FS CIFS NFS_FS NFS_V4_2 SECURITY_PERF_EVENTS_RESTRICT QTI_BCL_PMI8994 MMC_SDHCI_MSM_BH201 GENERIC_ADC_THERMAL PSTORE_RAM NETFILTER_XT_MATCH_QTAGUID \
@@ -59,12 +72,12 @@ jobs:
           # Everything built in, as the LibreHU lto32 kernels: no loadable module
           if grep -E '=m$' out/.config; then echo "Loadable modules left"; exit 1; fi
           dtb=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f.dtb
-          make O=out -j"$(nproc)" dtbs
+          mk -j"$(nproc)" dtbs
           test -s "$dtb"
           test "$(fdtget -t u "$dtb" / qcom,msm-id)" = "351 0"
           test "$(fdtget -t u "$dtb" / qcom,board-id)" = "8 0"
           test "$(fdtget -t x "$dtb" / qcom,pmic-id)" = "10016 10011 0 0"
-          make O=out vendor/qcom/sda450-x605f-oc.dtb
+          mk vendor/qcom/sda450-x605f-oc.dtb
           oc=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f-oc.dtb
           test -s "$oc" && ! cmp -s "$dtb" "$oc" || exit 1
           charger=/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,qpnp-smbcharger
@@ -89,7 +102,7 @@ jobs:
           check_board "$dtb" 1804800000 600000000
           check_board "$oc" 2016000000 650000000
           mv "$oc" oc.dtb
-          make O=out -j"$(nproc)" Image.gz-dtb modules
+          mk -j"$(nproc)" Image.gz-dtb modules
           test -s out/arch/arm64/boot/Image.gz-dtb
           cat out/arch/arm64/boot/Image.gz "$dtb" | cmp - out/arch/arm64/boot/Image.gz-dtb
           # No "grep -q" on a pipe here: with pipefail, strings would stop on SIGPIPE
@@ -102,6 +115,18 @@ jobs:
           cat out/arch/arm64/boot/Image.gz oc.dtb > Image-oc.gz-dtb
           cp out/.config dist/kernel.config
           (cd out && find . -name '*.ko' -print0 | tar -czf ../dist/modules.tar.gz --null -T -)
+      - name: Cache statistics
+        if: always()
+        run: |
+          ccache -s
+          du -sh out/.thinlto-cache || true
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: |
+            ~/.ccache
+            out/.thinlto-cache
+          key: kernel-4.19-${{ github.sha }}
       - name: TWRP zip
         shell: bash
         run: |
@@ -114,13 +139,13 @@ jobs:
           .github/scripts/make-zip.sh Image-oc.gz-dtb "4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock" "dist/$zip"
           .github/scripts/test-zip.sh "dist/$zip"
           (cd dist && sha256sum -- * > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: X605F-kernel-4.19-log
           path: build.log
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: X605F-kernel-4.19
           path: dist/
