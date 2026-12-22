@@ -50,6 +50,19 @@ config QTI_BCL_PMIC5
 	  threshold input and notify the thermal core when the threshold is
 	  reached.
 
+config QTI_BCL_PMI8994
+	bool "QTI BCL sensors of the PMI8994 family fuel gauge"
+	depends on SPMI && THERMAL_OF && POWER_SUPPLY
+	select REGMAP
+	help
+	  This driver registers the battery current and voltage measured by the
+	  battery current limit (BCL) hardware of the PMI8994 and PMI8950 fuel
+	  gauge as sensors of the thermal framework. A thermal zone can then
+	  limit the CPUs when the current is too high or the voltage too low,
+	  before the supply collapses.
+
+	  If you want this support, you should say Y here.
+
 config QTI_BCL_SOC_DRIVER
 	bool "QTI Battery state of charge sensor driver"
 	depends on THERMAL_OF

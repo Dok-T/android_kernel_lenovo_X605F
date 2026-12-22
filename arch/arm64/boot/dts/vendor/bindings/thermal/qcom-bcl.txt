@@ -10,6 +10,8 @@ current or low battery voltage events.
 Required Parameters:
 - compatible: must be
 	'qcom,msm-bcl-lmh' for bcl peripheral with LMH DCVSh interface.
+	'qcom,msm-bcl' for the PMI8994 and PMI8950 fuel gauge. Sensor 0 is the
+	battery current in mA, sensor 1 the battery voltage in mV.
 - reg: <a b> where 'a' is the starting register address of the PMIC
 	peripheral and 'b' is the size of the peripheral address space.
 	If the BCL inhibit current derating feature is enabled, this must also
