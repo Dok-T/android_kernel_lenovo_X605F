@@ -488,11 +488,22 @@ static void msm_restart_prepare(const char *cmd)
 	if (force_warm_reboot)
 		pr_info("Forcing a warm reset of the system\n");
 
+	/* The ramoops region of the X605F has to survive a panic */
+	if (IS_ENABLED(CONFIG_MACH_LENOVO_X605F) && in_panic)
+		need_warm_reset = true;
+
 	/* Hard reset the PMIC unless memory contents must be maintained. */
 	if (force_warm_reboot || need_warm_reset)
 		qpnp_pon_system_pwr_off(PON_POWER_OFF_WARM_RESET);
 	else
 		qpnp_pon_system_pwr_off(PON_POWER_OFF_HARD_RESET);
+
+	/*
+	 * The recovery kernel of the X605F does not reserve ramoops and would
+	 * overwrite it: start this kernel again, it shows the log in pstore.
+	 */
+	if (IS_ENABLED(CONFIG_MACH_LENOVO_X605F) && in_panic)
+		goto finish_set_restart_reason;
 
 	if (in_panic) {
 		// Reboot to recovery
