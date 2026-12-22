@@ -29,6 +29,7 @@
 #include "mdss_dsi_phy.h"
 #include "mdss_dba_utils.h"
 #include "mdss_livedisplay.h"
+#include <linux/input/focaltech_ft8201.h>
 
 #define CMDLINE_DSI_CTL_NUM_STRING_LEN 2
 
@@ -451,6 +452,9 @@ end:
 }
 #endif
 
+/* The FT8201 touch and display chip needs the panel supplies for gestures */
+static bool panel_supplies_kept;
+
 int mdss_dsi_panel_power_off(struct mdss_panel_data *pdata)
 {
     int ret = 0;
@@ -475,6 +479,11 @@ int mdss_dsi_panel_power_off(struct mdss_panel_data *pdata)
 
     if (mdss_dsi_pinctrl_set_state(ctrl_pdata, false))
         pr_debug("reset disable: pinctrl not enabled\n");
+
+    if (fts_ft8201_gesture_keeps_power()) {
+        panel_supplies_kept = true;
+        goto end;
+    }
 
 #if IS_ENABLED(CONFIG_MACH_XIAOMI_MIDO)
     if (xiaomi_msm8953_mach_get() == XIAOMI_MSM8953_MACH_MIDO) {
@@ -568,6 +577,12 @@ static int mdss_dsi_panel_power_on(struct mdss_panel_data *pdata)
         is_tiffany = true;
 #endif
 
+    if (panel_supplies_kept) {
+        /* Still on since the last power off: keep the use count balanced */
+        panel_supplies_kept = false;
+        goto supplies_on;
+    }
+
 #if IS_ENABLED(CONFIG_MACH_XIAOMI_TIFFANY)
     if (is_tiffany) {
         if (!acc_vreg) {
@@ -602,6 +617,7 @@ static int mdss_dsi_panel_power_on(struct mdss_panel_data *pdata)
     }
 #endif
 
+supplies_on:
     if (pdata->panel_info.cont_splash_enabled ||
         !pdata->panel_info.mipi.lp11_init) {
         if (mdss_dsi_pinctrl_set_state(ctrl_pdata, true))
