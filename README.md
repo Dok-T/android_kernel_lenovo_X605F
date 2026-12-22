@@ -20,7 +20,7 @@ dtb="$boot/dts/vendor/qcom/sda450-x605f.dtb"
 cat "$boot/Image.gz" "$dtb" | cmp - "$boot/Image.gz-dtb"
 ```
 
-The standard image uses the SDA450 bin 6 table up to 1804.8 MHz and the 600 MHz GPU table. The experimental OC device tree is compiled separately for verification. Both trees have the same bootloader IDs, so never append both.
+The standard image uses the SDA450 bin 6 table up to 1804.8 MHz and the 600 MHz GPU table. The overclock device tree (CPU 2016 MHz, GPU 650 MHz) is in a separate `-overclock.zip`, never tried on a tablet. Both trees have the same bootloader IDs, so never append both.
 
 ## Port status
 

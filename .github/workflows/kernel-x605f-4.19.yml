@@ -1,8 +1,8 @@
 name: X605F kernel 4.19
 # Lenovo TB-X605F port of the 4.19 MSM8953 tree: vendor/x605f_defconfig plus the peripherals fragment,
 # Image.gz-dtb with the X605F DTB only. As the LibreHU kernels: every push builds (documentation alone does not),
-# and a build of the 4.19 branch updates the latest-4.19 prerelease. It has a TWRP
-# zip that replaces the kernel in the boot partition, for the Lenovo ROM and for LineageOS.
+# and a build of the 4.19 branch updates the latest-4.19 prerelease. It has two TWRP zips that replace the kernel in
+# the boot partition, for the Lenovo ROM and for LineageOS: stock clocks, and overclock (same kernel, other DTB).
 on:
   push:
     branches: ['4.19']
@@ -48,7 +48,9 @@ jobs:
           grep -E '^CONFIG_(MSMB_CAMERA_LEGACY_DEFAULT|CAMERA_TAB5_M10|QPNP_FG|THERMAL_TSENS|DEFAULT_IOSCHED|USB_SIERRA_NET|CRYPTO_CRC32_ARM64_CE|PRONTO_WLAN|THINLTO|LTO_CLANG|ZRAM_DEFAULT_LZ4|TOUCHSCREEN_FTS_FT8201|MACH_LENOVO_X605F|ION_LEGACY|QCOM_KGSL|SCHED_WALT|CPU_FREQ_GOV_SCHEDUTIL|SXT316|INPUT_SXT316|MSM_DWC3|USB_DWC3_MSM|QPNP_SMBCHARGER|FB_MSM_MDSS|EXFAT_FS|HFSPLUS_FS|HFS_FS|ZRAM|CRYPTO_LZ4|SECURITY_SELINUX|UNMAP_KERNEL_AT_EL0)=' out/.config
           for opt in MACH_LENOVO_X605F TOUCHSCREEN_FTS_FT8201 FB_MSM_MDSS ZRAM_DEFAULT_LZ4 THINLTO LTO_CLANG \
               KSU KSU_MANUAL_HOOK APFS_FS ISO9660_FS UDF_FS BTRFS_FS XFS_FS CIFS NFS_FS NFS_V4_2 SECURITY_PERF_EVENTS_RESTRICT QTI_BCL_PMI8994 MMC_SDHCI_MSM_BH201 GENERIC_ADC_THERMAL PSTORE_RAM NETFILTER_XT_MATCH_QTAGUID \
-              PPPOLAC PPPOPNS CPU_FREQ_DEFAULT_GOV_SCHEDUTIL MMC_BLOCK_RPMB_BLKDEV DM_REQ_CRYPT MMC_SDHCI_MSM_ICE; do
+              PPPOLAC PPPOPNS CPU_FREQ_DEFAULT_GOV_SCHEDUTIL MMC_BLOCK_RPMB_BLKDEV DM_REQ_CRYPT MMC_SDHCI_MSM_ICE \
+              NET_SCH_CAKE DEFAULT_FQ_CODEL IP_SET USB_UAS USB_SERIAL_CH341 USB_SERIAL_CP210X USB_SERIAL_FTDI_SIO USB_SERIAL_PL2303 \
+              HID_PLAYSTATION HID_WACOM INPUT_JOYDEV F2FS_FS_COMPRESSION; do
             grep -Fxq "CONFIG_$opt=y" out/.config || { echo "Missing CONFIG_$opt"; exit 1; }
           done
           # Everything built in, as the LibreHU lto32 kernels: no loadable module
@@ -83,13 +85,14 @@ jobs:
           }
           check_board "$dtb" 1804800000 600000000
           check_board "$oc" 2016000000 650000000
-          rm -f "$oc"
+          mv "$oc" oc.dtb
           make O=out -j"$(nproc)" Image.gz-dtb modules
           test -s out/arch/arm64/boot/Image.gz-dtb
           cat out/arch/arm64/boot/Image.gz "$dtb" | cmp - out/arch/arm64/boot/Image.gz-dtb
           # The crash log is at 0x83300000, the device tree of LK at 0x83400000: the kernel with its BSS has to end below
           python3 -c 'import struct; t, z = struct.unpack_from("<QQ", open("out/arch/arm64/boot/Image", "rb").read(24), 8); print(f"kernel end {0x80000000 + t + z:#x}"); raise SystemExit(t + z > 0x3300000)'
           cp out/arch/arm64/boot/Image.gz-dtb "$dtb" dist/
+          cat out/arch/arm64/boot/Image.gz oc.dtb > Image-oc.gz-dtb
           cp out/.config dist/kernel.config
           (cd out && find . -name '*.ko' -print0 | tar -czf ../dist/modules.tar.gz --null -T -)
       - name: TWRP zip
@@ -99,6 +102,9 @@ jobs:
           sudo apt-get install -y -qq qemu-user-static busybox-static zip unzip > /dev/null
           zip="X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}.zip"
           .github/scripts/make-zip.sh dist/Image.gz-dtb "4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}" "dist/$zip"
+          .github/scripts/test-zip.sh "dist/$zip"
+          zip="X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock.zip"
+          .github/scripts/make-zip.sh Image-oc.gz-dtb "4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock" "dist/$zip"
           .github/scripts/test-zip.sh "dist/$zip"
           (cd dist && sha256sum -- * > SHA256SUMS)
       - uses: actions/upload-artifact@v4
@@ -131,6 +137,8 @@ jobs:
             echo "Experimental port. On the tablet, an earlier build reached the charging screen and stopped on the Lenovo logo in a normal boot; this build has not been tested. Charging and thermal behavior are unvalidated. Stock Pie blobs were made for the 3.18 kernel: display, camera, audio or Wi-Fi may not work."
             echo
             echo "**To install:** flash \`X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}.zip\` in TWRP, with an unlocked bootloader. It replaces the kernel of the installed ROM and saves the old boot image in \`X605F-boot\` (microSD or internal storage)."
+            echo
+            echo "**Overclock:** \`X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock.zip\` is the same kernel with a CPU limit of 2016 MHz (stock 1804.8) and a GPU limit of 650 MHz (stock 600). Never tried on a tablet: it can hang, restart, corrupt data or run hot. Use it only after the first zip starts and is stable."
             echo
             echo "**Known limits:** access to data encrypted by the Lenovo ROM (req-crypt) is new and has never run on a tablet. An error there can damage data: keep a backup on a PC, and refuse the reset if Android offers one. No Wi-Fi with a LineageOS build made for the 3.18 kernel: its wlan.ko does not load here."
             echo
