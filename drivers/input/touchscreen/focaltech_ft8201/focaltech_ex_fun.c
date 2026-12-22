@@ -418,9 +418,9 @@ static int fts_debug_read( char *page, char **start,
 int fts_create_apk_debug_channel(struct fts_ts_data *ts_data)
 {
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 10, 0))
-    ts_data->proc = proc_create(PROC_NAME, 0777, NULL, &fts_proc_fops);
+    ts_data->proc = proc_create(PROC_NAME, 0660, NULL, &fts_proc_fops);
 #else
-    ts_data->proc = create_proc_entry(PROC_NAME, 0777, NULL);
+    ts_data->proc = create_proc_entry(PROC_NAME, 0660, NULL);
 #endif
     if (NULL == ts_data->proc) {
         FTS_ERROR("create proc entry fail");
