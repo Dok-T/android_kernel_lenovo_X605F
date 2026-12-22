@@ -186,3 +186,21 @@
 	qcom,actuator-type = <1>;
 	qcom,vmax-mv = <2800>;
 };
+
+/* msm8953_m10.dtsi: LK fills the DSI PLL dynamic fps data page; keep it reserved */
+&dfps_data_mem {
+	status = "okay";
+};
+
+/* msm8953-mtp.dtsi (Lenovo): the keys do not wake the system from suspend */
+&{/soc/gpio_keys/vol_up} {
+	/delete-property/ gpio-key,wakeup;
+};
+
+&{/soc/gpio_keys/camera_focus} {
+	/delete-property/ gpio-key,wakeup;
+};
+
+&{/soc/gpio_keys/camera_snapshot} {
+	/delete-property/ gpio-key,wakeup;
+};
