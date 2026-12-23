@@ -523,10 +523,18 @@ static int qcom_ice_get_device_tree_data(struct platform_device *pdev,
 		struct ice_device *ice_dev)
 {
 	struct device *dev = &pdev->dev;
+	struct resource *res;
 	int rc = -1;
 	int irq;
 
-	ice_dev->mmio = NULL;
+	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+	if (!res) {
+		dev_err(dev, "no ICE registers in the device tree\n");
+		return -ENODEV;
+	}
+	ice_dev->mmio = ioremap(res->start, resource_size(res));
+	if (!ice_dev->mmio)
+		return -ENOMEM;
 
 	if (!of_parse_phandle(pdev->dev.of_node, "vdd-hba-supply", 0)) {
 		pr_err("%s: No vdd-hba-supply regulator, assuming not needed\n",
@@ -568,6 +576,7 @@ static int qcom_ice_get_device_tree_data(struct platform_device *pdev,
 
 	return 0;
 err_dev:
+	iounmap(ice_dev->mmio);
 	return rc;
 }
 
@@ -979,7 +988,7 @@ static int qcom_ice_host_init(struct platform_device *pdev, void *host_data,
 	u32 rev, fuse;
 	int err;
 
-	if (!ice_dev)
+	if (!ice_dev || !ice_dev->mmio)
 		return -EINVAL;
 
 	rev = qcom_ice_readl(ice_dev, QCOM_ICE_REGS_VERSION);
