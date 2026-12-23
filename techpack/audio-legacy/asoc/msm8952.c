@@ -600,6 +600,8 @@ static void lnv_tab5_audio_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	int i, gpio;
 
+	/* The card probe is deferred and run again: start from zero each time. */
+	memset(&lnv_tab5, 0, sizeof(lnv_tab5));
 	lnv_tab5.sw_en_gpio = -EINVAL;
 	lnv_tab5.sw_in_gpio = -EINVAL;
 	if (!of_find_property(dev->of_node, pa_props[0], NULL))
