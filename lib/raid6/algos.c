@@ -163,6 +163,12 @@ static inline const struct raid6_calls *raid6_choose_gen(
 			if ((*algo)->valid && !(*algo)->valid())
 				continue;
 
+			/* The last valid one is the widest one */
+			if (!IS_ENABLED(CONFIG_RAID6_PQ_BENCHMARK)) {
+				best = *algo;
+				continue;
+			}
+
 			perf = 0;
 
 			preempt_disable();
@@ -208,7 +214,11 @@ static inline const struct raid6_calls *raid6_choose_gen(
 		}
 	}
 
-	if (best) {
+	if (best && !IS_ENABLED(CONFIG_RAID6_PQ_BENCHMARK)) {
+		pr_info("raid6: using algorithm %s, not benchmarked\n",
+			best->name);
+		raid6_call = *best;
+	} else if (best) {
 		pr_info("raid6: using algorithm %s gen() %ld MB/s\n",
 		       best->name,
 		       (bestgenperf*HZ) >> (20-16+RAID6_TIME_JIFFIES_LG2));
