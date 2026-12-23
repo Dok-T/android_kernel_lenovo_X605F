@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Lenovo Tab M10 TB-X605L, 4G. Never tried on a tablet.
+#include "sda450-x605f.dts"
+#include "x605l-lenovo.dtsi"

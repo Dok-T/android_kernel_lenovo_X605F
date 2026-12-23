@@ -1,0 +1,28 @@
+/*
+ * Lenovo Tab M10 TB-X605L (SDM450 + PMI8950), the 4G model of the TB-X605F: include it after a sda450-x605f*.dts.
+ *
+ * The boot image of the Lenovo TB-X605F ROM holds both device trees. They only differ in the model, the compatible,
+ * the msm-id (SDM450 338, SDA450 351) and the IPA of the mobile data, which is off on the Wi-Fi model. LK selects the
+ * tree by the msm-id, the board-id <8 0> and the pmic-id of the tablet.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ */
+
+/ {
+	model = "Qualcomm Technologies, Inc. SDM450 + PMI8950 MTP";
+	compatible = "qcom,sdm450-mtp", "qcom,sdm450", "qcom,mtp";
+	qcom,msm-id = <338 0x0>;
+	qcom,msm-name = "SDM450";
+};
+
+&soc {
+	qcom,rmnet-ipa {
+		status = "ok";
+	};
+};
+
+&ipa_hw {
+	status = "ok";
+};

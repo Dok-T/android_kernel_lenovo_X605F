@@ -612,10 +612,10 @@ dtb-$(CONFIG_ARCH_SDM632) += sdm632-rumi.dtb \
 endif
 endif
 
-# Lenovo TB-X605F: its DTB only (the Qualcomm sda450-mtp DTB has the same LK IDs; several
-# reference DTBs of this tree do not build)
+# Lenovo TB-X605F (Wi-Fi) and TB-X605L (4G): their DTBs only (the Qualcomm sda450-mtp and sdm450-mtp
+# DTBs have the same LK IDs; several reference DTBs of this tree do not build)
 ifeq ($(CONFIG_MACH_LENOVO_X605F),y)
-dtb-y := sda450-x605f.dtb
+dtb-y := sda450-x605f.dtb sdm450-x605l.dtb
 endif
 
 always		:= $(dtb-y)

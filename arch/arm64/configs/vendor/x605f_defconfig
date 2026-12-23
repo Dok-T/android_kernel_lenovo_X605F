@@ -801,8 +801,13 @@ CONFIG_ZRAM_DEFAULT_LZ4=y
 
 # Lenovo TB-X605F (SDA450 + PMI8950). Base: vendor/msm8953-perf_defconfig; peripherals: x605f-peripherals.config.
 CONFIG_MACH_LENOVO_X605F=y
-# Only the X605F DTB in Image.gz-dtb: the Qualcomm sda450-mtp DTB has the same LK IDs
-CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE_NAMES="vendor/qcom/sda450-x605f"
+# Only the DTBs of the Wi-Fi TB-X605F and of the 4G TB-X605L in Image.gz-dtb: LK picks one by its msm-id, and the
+# Qualcomm sda450-mtp and sdm450-mtp DTBs have the same LK IDs
+CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE_NAMES="vendor/qcom/sda450-x605f vendor/qcom/sdm450-x605l"
+# TB-X605L: rmnet_data0 to 7 over rmnet_ipa0, as netmgr_config.xml of the Lenovo ROM asks for MSM8953 (the RMNET
+# driver has another netlink interface, which netmgrd uses on newer chips)
+CONFIG_RMNET_DATA=y
+CONFIG_RMNET_DATA_FC=y
 # CONFIG_TOUCHSCREEN_FTS is not set
 CONFIG_TOUCHSCREEN_FTS_FT8201=y
 CONFIG_TOUCHSCREEN_FTS_FT8201_M10=y

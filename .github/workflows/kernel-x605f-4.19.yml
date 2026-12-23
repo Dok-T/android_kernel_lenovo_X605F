@@ -1,6 +1,6 @@
 name: X605F kernel 4.19
 # Lenovo TB-X605F port of the 4.19 MSM8953 tree: vendor/x605f_defconfig plus the peripherals fragment,
-# Image.gz-dtb with the X605F DTB only. As the LibreHU kernels: every push builds (documentation alone does not),
+# Image.gz-dtb with the DTBs of the Wi-Fi TB-X605F (SDA450) and of the 4G TB-X605L (SDM450), LK picks one. As the LibreHU kernels: every push builds (documentation alone does not),
 # and a build of the 4.19 branch updates the latest-4.19 prerelease. It has three TWRP zips that replace the kernel in
 # the boot partition, for the Lenovo ROM and for LineageOS: stock clocks, and two overclocks (same kernel, other DTB).
 on:
@@ -63,7 +63,7 @@ jobs:
           mk olddefconfig
           grep -E '^CONFIG_(MSMB_CAMERA_LEGACY_DEFAULT|CAMERA_TAB5_M10|QPNP_FG|THERMAL_TSENS|DEFAULT_IOSCHED|USB_SIERRA_NET|CRYPTO_CRC32_ARM64_CE|PRONTO_WLAN|THINLTO|LTO_CLANG|ZRAM_DEFAULT_LZ4|TOUCHSCREEN_FTS_FT8201|MACH_LENOVO_X605F|ION_LEGACY|QCOM_KGSL|SCHED_WALT|CPU_FREQ_GOV_SCHEDUTIL|SXT316|INPUT_SXT316|MSM_DWC3|USB_DWC3_MSM|QPNP_SMBCHARGER|FB_MSM_MDSS|EXFAT_FS|HFSPLUS_FS|HFS_FS|ZRAM|CRYPTO_LZ4|SECURITY_SELINUX|UNMAP_KERNEL_AT_EL0)=' out/.config
           for opt in MACH_LENOVO_X605F TOUCHSCREEN_FTS_FT8201 FB_MSM_MDSS ZRAM_DEFAULT_LZ4 THINLTO LTO_CLANG \
-              KSU KSU_MANUAL_HOOK APFS_FS ISO9660_FS UDF_FS BTRFS_FS XFS_FS CIFS NFS_FS NFS_V4_2 SECURITY_PERF_EVENTS_RESTRICT QTI_BCL_PMI8994 MMC_SDHCI_MSM_BH201 GENERIC_ADC_THERMAL PSTORE_RAM NETFILTER_XT_MATCH_QTAGUID \
+              RMNET_DATA RMNET_DATA_FC RMNET_IPA KSU KSU_MANUAL_HOOK APFS_FS ISO9660_FS UDF_FS BTRFS_FS XFS_FS CIFS NFS_FS NFS_V4_2 SECURITY_PERF_EVENTS_RESTRICT QTI_BCL_PMI8994 MMC_SDHCI_MSM_BH201 GENERIC_ADC_THERMAL PSTORE_RAM NETFILTER_XT_MATCH_QTAGUID \
               PPPOLAC PPPOPNS CPU_FREQ_DEFAULT_GOV_SCHEDUTIL MMC_BLOCK_RPMB_BLKDEV DM_REQ_CRYPT MMC_SDHCI_MSM_ICE \
               NET_SCH_CAKE DEFAULT_FQ_CODEL IP_SET USB_UAS USB_SERIAL_CH341 USB_SERIAL_CP210X USB_SERIAL_FTDI_SIO USB_SERIAL_PL2303 \
               HID_PLAYSTATION HID_WACOM INPUT_JOYDEV F2FS_FS_COMPRESSION; do
@@ -73,18 +73,13 @@ jobs:
           if grep -Fxq CONFIG_ANDROID_BINDERFS=y out/.config; then echo "CONFIG_ANDROID_BINDERFS must stay off"; exit 1; fi
           # Everything built in, as the LibreHU lto32 kernels: no loadable module
           if grep -E '=m$' out/.config; then echo "Loadable modules left"; exit 1; fi
-          dtb=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f.dtb
+          # Each clock variant has two DTBs: sda450-x605f*.dtb (Wi-Fi) and sdm450-x605l*.dtb (4G)
+          d=out/arch/arm64/boot/dts/vendor/qcom
           mk -j"$(nproc)" dtbs
-          test -s "$dtb"
-          test "$(fdtget -t u "$dtb" / qcom,msm-id)" = "351 0"
-          test "$(fdtget -t u "$dtb" / qcom,board-id)" = "8 0"
-          test "$(fdtget -t x "$dtb" / qcom,pmic-id)" = "10016 10011 0 0"
-          mk vendor/qcom/sda450-x605f-oc.dtb
-          oc=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f-oc.dtb
-          test -s "$oc" && ! cmp -s "$dtb" "$oc" || exit 1
-          mk vendor/qcom/sda450-x605f-oc2208.dtb
-          oc2=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f-oc2208.dtb
-          test -s "$oc2" && ! cmp -s "$oc" "$oc2" || exit 1
+          for v in -oc -oc2208; do mk "vendor/qcom/sda450-x605f$v.dtb" "vendor/qcom/sdm450-x605l$v.dtb"; done
+          for v in '' -oc -oc2208; do .github/scripts/check-dtbs.sh "$d/sda450-x605f$v.dtb" "$d/sdm450-x605l$v.dtb"; done
+          ! cmp -s "$d/sda450-x605f.dtb" "$d/sda450-x605f-oc.dtb" || exit 1
+          ! cmp -s "$d/sda450-x605f-oc.dtb" "$d/sda450-x605f-oc2208.dtb" || exit 1
           charger=/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,qpnp-smbcharger
           fg=/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,fg
           cpu=/soc/qcom,cpu-clock-8953@b116000
@@ -105,23 +100,27 @@ jobs:
             test "$(fdtget -t u "$tree" "$gpu" qcom,gpu-freq)" = "$max_gpu"
             echo "Verified $tree: SW JEITA, JEITA hard limit 0/55 C, CPU bin 6 $max_cpu Hz, GPU $max_gpu Hz, battery charge $max_charge mA"
           }
-          check_board "$dtb" 1804800000 600000000 2400
-          check_board "$oc" 2016000000 650000000 3000
-          check_board "$oc2" 2208000000 700000000 3000
-          mv "$oc" oc.dtb
-          mv "$oc2" oc2208.dtb
+          mkdir -p dtb
+          for b in sda450-x605f sdm450-x605l; do
+            check_board "$d/$b.dtb" 1804800000 600000000 2400
+            check_board "$d/$b-oc.dtb" 2016000000 650000000 3000
+            check_board "$d/$b-oc2208.dtb" 2208000000 700000000 3000
+            cp "$d/$b.dtb" dtb/
+            mv "$d/$b-oc.dtb" "$d/$b-oc2208.dtb" dtb/
+          done
           mk -j"$(nproc)" Image.gz-dtb modules
           test -s out/arch/arm64/boot/Image.gz-dtb
-          cat out/arch/arm64/boot/Image.gz "$dtb" | cmp - out/arch/arm64/boot/Image.gz-dtb
+          cat out/arch/arm64/boot/Image.gz dtb/sda450-x605f.dtb dtb/sdm450-x605l.dtb | cmp - out/arch/arm64/boot/Image.gz-dtb
           # No "grep -q" on a pipe here: with pipefail, strings would stop on SIGPIPE
           version=$(strings out/arch/arm64/boot/Image | grep -m1 '^Linux version 4' || true)
           echo "$version"
           grep -qE -- '-X605F-Dok-T[^ ]* \(dokt@github\) ' <<< "$version" || { echo "Kernel name or author missing"; exit 1; }
           # The crash log is at 0x83300000, the device tree of LK at 0x83400000: the kernel with its BSS has to end below
           python3 -c 'import struct; t, z = struct.unpack_from("<QQ", open("out/arch/arm64/boot/Image", "rb").read(24), 8); print(f"kernel end {0x80000000 + t + z:#x}"); raise SystemExit(t + z > 0x3300000)'
-          cp out/arch/arm64/boot/Image.gz-dtb "$dtb" dist/
-          cat out/arch/arm64/boot/Image.gz oc.dtb > Image-oc.gz-dtb
-          cat out/arch/arm64/boot/Image.gz oc2208.dtb > Image-oc2208.gz-dtb
+          cp out/arch/arm64/boot/Image.gz-dtb dtb/sda450-x605f.dtb dtb/sdm450-x605l.dtb dist/
+          for v in -oc -oc2208; do
+            cat out/arch/arm64/boot/Image.gz "dtb/sda450-x605f$v.dtb" "dtb/sdm450-x605l$v.dtb" > "Image$v.gz-dtb"
+          done
           cp out/.config dist/kernel.config
           (cd out && find . -name '*.ko' -print0 | tar -czf ../dist/modules.tar.gz --null -T -)
       - name: Cache statistics
@@ -175,7 +174,7 @@ jobs:
             "$GITHUB_RUN_NUMBER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > dist/release.txt
           cp build.log dist/
           {
-            echo "TB-X605F kernel 4.19, build $GITHUB_RUN_NUMBER (commit ${GITHUB_SHA::9}): $(git log -1 --pretty=%s)"
+            echo "Kernel 4.19 of the TB-X605F (Wi-Fi) and of the TB-X605L (4G), build $GITHUB_RUN_NUMBER (commit ${GITHUB_SHA::9}): $(git log -1 --pretty=%s)"
             echo
             echo "Experimental port. On the tablet, an earlier build reached the charging screen and stopped on the Lenovo logo in a normal boot; this build has not been tested. Charging and thermal behavior are unvalidated. Stock Pie blobs were made for the 3.18 kernel: display, camera, audio or Wi-Fi may not work."
             echo
@@ -187,10 +186,12 @@ jobs:
             echo
             echo "**Charge:** both overclock zips charge the battery at up to 3000 mA (Lenovo: 2400) and take 3 A at 5 V when the USB-C charger advertises it (else 2 A). Never tried on a tablet. The limit of the Lenovo battery is not published: it can run hotter and age faster. The other zip keeps the Lenovo limits."
             echo
+            echo "**TB-X605L (4G):** its device tree is in the same files and the bootloader picks it. It follows the Lenovo one, but nobody has tried this kernel on a TB-X605L: keep a backup of the boot partition."
+            echo
             echo "**Known limits:** access to data encrypted by the Lenovo ROM (req-crypt) is new and has never run on a tablet. An error there can damage data: keep a backup on a PC, and refuse the reset if Android offers one. No Wi-Fi with a LineageOS build made for the 3.18 kernel: its wlan.ko does not load here."
             echo
-            echo "- \`Image.gz-dtb\`: kernel with the X605F DTB only (vendor/x605f_defconfig + x605f-peripherals.config)"
-            echo "- \`sda450-x605f.dtb\`, \`modules.tar.gz\`, \`kernel.config\`, \`build.log\`, \`release.txt\`, \`SHA256SUMS\`"
+            echo "- \`Image.gz-dtb\`: kernel with the DTBs of the TB-X605F and of the TB-X605L (vendor/x605f_defconfig + x605f-peripherals.config)"
+            echo "- \`sda450-x605f.dtb\`, \`sdm450-x605l.dtb\`, \`modules.tar.gz\`, \`kernel.config\`, \`build.log\`, \`release.txt\`, \`SHA256SUMS\`"
           } > notes.md
           if gh api "repos/$GH_REPO/git/refs/tags/$TAG" >/dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true >/dev/null

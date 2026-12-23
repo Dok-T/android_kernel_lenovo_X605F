@@ -1,5 +1,5 @@
 #!/sbin/sh
-# TB-X605F, kernel 4.19 for TWRP: replaces the kernel of the boot partition, whatever the ROM (Lenovo Android 9 or
+# TB-X605F and TB-X605L, kernel 4.19 for TWRP: replaces the kernel of the boot partition, whatever the ROM (Lenovo Android 9 or
 # LineageOS 16.0). The ramdisk stays. The old boot image is saved before anything is written.
 OUT=/proc/self/fd/$2
 ZIP=$3
@@ -14,12 +14,12 @@ ui() { printf 'ui_print %s\nui_print\n' "$1" >> "$OUT"; }
 die() { ui " "; ui "ERROR: $1"; ui "${2:-The boot partition was not changed.}"; rm -rf "$T"; exit 1; }
 sum() { sha256sum "$1" | cut -d ' ' -f 1; }
 
-ui "TB-X605F kernel @VERSION@"
+ui "TB-X605F / TB-X605L kernel @VERSION@"
 ui "Experimental. Keep a backup on a PC."
 if [ -z "$DIR" ]; then
   case "$(getprop ro.product.device) $(getprop ro.build.product)" in
-    *X605F*) ;;
-    *) die "this is not a TB-X605F" ;;
+    *X605F*|*X605L*) ;;
+    *) die "this is not a TB-X605F or a TB-X605L" ;;
   esac
   if [ "$(getprop ro.crypto.state)" = encrypted ]; then
     ui " "
