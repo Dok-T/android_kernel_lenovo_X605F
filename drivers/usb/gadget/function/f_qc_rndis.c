@@ -1532,7 +1532,7 @@ bool rndis_qc_get_skip_ep_config(void)
 	return rndis_ipa_params.skip_ep_cfg;
 }
 
-DECLARE_USB_FUNCTION_INIT(rndis_bam, qcrndis_alloc_inst, qcrndis_alloc);
+DECLARE_USB_FUNCTION(rndis_bam, qcrndis_alloc_inst, qcrndis_alloc);
 
 static int __init usb_qcrndis_init(void)
 {
@@ -1540,7 +1540,7 @@ static int __init usb_qcrndis_init(void)
 
 	ret = usb_function_register(&rndis_bamusb_func);
 	if (ret) {
-		pr_err("%s: failed to register diag %d\n", __func__, ret);
+		pr_err("%s: failed to register rndis_bam %d\n", __func__, ret);
 		return ret;
 	}
 	return ret;
