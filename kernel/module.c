@@ -64,6 +64,7 @@
 #include <linux/bsearch.h>
 #include <linux/dynamic_debug.h>
 #include <linux/audit.h>
+#include <linux/wcnss_wlan.h>
 #include <uapi/linux/module.h>
 #include "module-internal.h"
 
@@ -3793,6 +3794,20 @@ static int load_module(struct load_info *info, const char __user *uargs,
 		err = -EPERM;
 		goto free_copy;
 	}
+
+#ifdef CONFIG_PRONTO_WLAN
+	/*
+	 * The WLAN driver is built in, but the Wi-Fi HAL of a ROM made for
+	 * the 3.18 kernel loads its wlan.ko and stops if that fails. Start the
+	 * built-in driver in its place. Only the name of the file is used: none
+	 * of its code is loaded. The caller had to pass the usual checks
+	 * (CAP_SYS_MODULE, SELinux module_load).
+	 */
+	if (!strcmp(info->name, "wlan")) {
+		err = wlan_hdd_load_builtin();
+		goto free_copy;
+	}
+#endif
 
 	err = module_sig_check(info, flags);
 	if (err)

@@ -15443,6 +15443,31 @@ static int con_mode_handler(const char *kmessage,
       ret = kickstart_driver();
    return ret;
 }
+
+/**---------------------------------------------------------------------------
+
+  \brief wlan_hdd_load_builtin() -
+
+   Start the statically linked driver when userspace asks to load wlan.ko
+   (see load_module()). As a write to fwpath, it starts the driver again if
+   it runs already. The lock is the one of the fwpath and con_mode writes.
+
+  \return - 0 for success, negative errno for failure
+
+  --------------------------------------------------------------------------*/
+int wlan_hdd_load_builtin(void)
+{
+   int ret;
+
+   pr_info("%s: built in, started instead of the module\n", WLAN_MODULE_NAME);
+
+   kernel_param_lock(THIS_MODULE);
+   ret = kickstart_driver();
+   kernel_param_unlock(THIS_MODULE);
+
+   /* hdd_driver_init() returns -1 for most errors, that is -EPERM */
+   return ret ? -ENODEV : 0;
+}
 #endif /* #ifdef MODULE */
 
 /**---------------------------------------------------------------------------
