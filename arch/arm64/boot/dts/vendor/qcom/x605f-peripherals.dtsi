@@ -90,7 +90,34 @@
 	status = "disabled";
 };
 
+/*
+ * The MTP uses GPIO 91 and 92 for the I2S of an external codec, and GPIO 96
+ * to reset the amplifier above. Here they drive the second amplifier and the
+ * headphone switch. Lenovo removed these pin states too: with them GPIO 91
+ * and 92 are not GPIOs, the switch stays on the speakers and the headphone
+ * jack is silent.
+ */
+&cdc_quin_mi2s_gpios {
+	status = "disabled";
+};
+
+&wsa881x_analog_reset_gpio {
+	status = "disabled";
+};
+
+&tlmm {
+	x605f_audio_switch: x605f_audio_switch {
+		mux {
+			pins = "gpio36", "gpio91", "gpio92", "gpio96";
+			function = "gpio";
+		};
+	};
+};
+
 &int_codec {
 	/delete-property/ asoc-wsa-codec-names;
 	/delete-property/ asoc-wsa-codec-prefixes;
+	/delete-property/ qcom,quin-mi2s-gpios;
+	pinctrl-names = "default";
+	pinctrl-0 = <&x605f_audio_switch>;
 };
