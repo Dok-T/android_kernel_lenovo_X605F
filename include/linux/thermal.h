@@ -358,6 +358,12 @@ struct thermal_zone_params {
 	 *		temperatures falling below the thresholds.
 	 */
 	bool tracks_low;
+
+	/*
+	 * @not_temperature: The zone watches a current, a voltage or a charge
+	 *		level. Userspace does not get the value as a temperature.
+	 */
+	bool not_temperature;
 };
 
 struct thermal_genl_event {

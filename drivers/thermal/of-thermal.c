@@ -1497,6 +1497,9 @@ int __init of_parse_thermal_zones(void)
 		if (of_property_read_bool(child, "tracks-low"))
 			tzp->tracks_low = true;
 
+		if (of_property_read_bool(child, "not-temperature"))
+			tzp->not_temperature = true;
+
 		zone = thermal_zone_device_register(child->name, tz->ntrips,
 						    mask, tz,
 						    ops, tzp,

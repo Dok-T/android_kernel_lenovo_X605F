@@ -37,6 +37,10 @@ temp_show(struct device *dev, struct device_attribute *attr, char *buf)
 	struct thermal_zone_device *tz = to_thermal_zone(dev);
 	int temperature, ret;
 
+	/* Apps would show the battery current or charge in degrees */
+	if (tz->tzp && tz->tzp->not_temperature)
+		return -ENODATA;
+
 	ret = thermal_zone_get_temp(tz, &temperature);
 
 	if (!ret)

@@ -273,13 +273,6 @@
 		io-channel-names = "sensor-channel";
 	};
 
-	x605f_pa_therm1: pa-therm1-sensor {
-		compatible = "generic-adc-thermal";
-		#thermal-sensor-cells = <0>;
-		io-channels = <&pm8953_vadc VADC_P_MUX2_1_1>;
-		io-channel-names = "sensor-channel";
-	};
-
 	x605f_bcl_soc: bcl-soc {
 		compatible = "qcom,msm-bcl-soc";
 		#thermal-sensor-cells = <0>;
@@ -351,26 +344,26 @@
 		};
 	};
 
-	/* pa_therm1 of the Lenovo tree, monitoring only as well */
-	pa-therm1-adc {
-		polling-delay-passive = <0>;
-		polling-delay = <0>;
-		thermal-governor = "user_space";
-		thermal-sensors = <&x605f_pa_therm1>;
-		trips {
-			active-config0 {
-				temperature = <65000>;
-				hysteresis = <1000>;
-				type = "passive";
-			};
-		};
+	/*
+	 * The Wi-Fi tablet has no thermistor on pa_therm0 and pa_therm1: r33 read
+	 * 113 C and -40 C with the case at 36 C.
+	 */
+	pa-therm0 {
+		status = "disabled";
 	};
 
+	/* The VADC driver of the PMI8950 is not a thermal sensor: always -EINVAL */
+	chg-temp-adc {
+		status = "disabled";
+	};
+
+	/* Battery current (mA), voltage (mV) and charge (%), not temperatures */
 	bcl-ibat {
 		polling-delay-passive = <100>;
 		polling-delay = <0>;
 		thermal-governor = "step_wise";
 		thermal-sensors = <&x605f_bcl 0>;
+		not-temperature;
 		trips {
 			x605f_ibat_high: ibat-high {
 				temperature = <4200>;
@@ -388,6 +381,7 @@
 		polling-delay = <0>;
 		thermal-governor = "low_limits_cap";
 		thermal-sensors = <&x605f_bcl 1>;
+		not-temperature;
 		tracks-low;
 		trips {
 			x605f_vbat_low: vbat-low {
@@ -407,6 +401,7 @@
 		polling-delay = <0>;
 		thermal-governor = "low_limits_cap";
 		thermal-sensors = <&x605f_bcl_soc>;
+		not-temperature;
 		tracks-low;
 		trips {
 			x605f_soc_low: soc-low {
