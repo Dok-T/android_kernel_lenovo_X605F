@@ -12,6 +12,7 @@
 #include <asm/cacheflush.h>
 
 #include "ion.h"
+#include "ion_secure_util.h"
 #include "ion_system_secure_heap.h"
 
 #ifdef CONFIG_ION_LEGACY
@@ -30,13 +31,20 @@ int ion_flush_buffer_fd(int fd, enum dma_data_direction dir)
 	if (IS_ERR(dmabuf))
 		return PTR_ERR(dmabuf);
 
+	if (!is_ion_dma_buf(dmabuf)) {
+		dma_buf_put(dmabuf);
+		return -EINVAL;
+	}
+
 	buffer = dmabuf->priv;
 	if (!buffer || !buffer->sg_table) {
 		dma_buf_put(dmabuf);
 		return -EINVAL;
 	}
 
-	if (!(buffer->flags & ION_FLAG_CACHED)) {
+	/* The CPU must not touch a secure buffer, it only gets a fault */
+	if (!(buffer->flags & ION_FLAG_CACHED) ||
+	    !hlos_accessible_buffer(buffer)) {
 		dma_buf_put(dmabuf);
 		return 0;
 	}

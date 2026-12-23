@@ -266,6 +266,11 @@ struct ion_heap {
 bool ion_buffer_cached(struct ion_buffer *buffer);
 
 /**
+ * is_ion_dma_buf() - true if the dma_buf was exported by ion
+ */
+bool is_ion_dma_buf(struct dma_buf *dmabuf);
+
+/**
  * ion_device_create - allocates and returns an ion device
  *
  * returns a valid device or -PTR_ERR
