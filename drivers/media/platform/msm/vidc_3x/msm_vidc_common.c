@@ -55,8 +55,8 @@ const char *const mpeg_video_vidc_extradata[] = {
 	"Extradata none",
 	"Extradata MB Quantization",
 	"Extradata Interlace Video",
-	"Extradata enc DTS",
 	"Extradata VC1 Framedisp",
+	"Extradata VC1 Seqdisp",
 	"Extradata timestamp",
 	"Extradata S3D Frame Packing",
 	"Extradata Frame Rate",
@@ -75,19 +75,18 @@ const char *const mpeg_video_vidc_extradata[] = {
 	"Extradata LTR",
 	"Extradata macroblock metadata",
 	"Extradata VQZip SEI",
-	"Extradata HDR10+ Metadata",
 	"Extradata YUV Stats",
 	"Extradata ROI QP",
 	"Extradata output crop",
 	"Extradata display colour SEI",
 	"Extradata light level SEI",
-	"Extradata PQ Info",
 	"Extradata display VUI",
 	"Extradata vpx color space",
+	"Extradata PQ Info",
 	"Extradata UBWC CR stats info",
 	"Extradata enc frame QP",
-	"Extradata VC1 Seqdisp",
-	"Extradata YUV Stats"
+	"Extradata enc DTS",
+	"Extradata HDR10+ Metadata"
 };
 
 struct getprop_buf {

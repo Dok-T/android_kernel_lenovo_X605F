@@ -980,6 +980,12 @@ err_invalid_buff:
 }
 EXPORT_SYMBOL(msm_vidc_qbuf);
 
+/*
+ * Value of V4L2_QCOM_BUF_FLAG_IDRFRAME in msm-3.18, which libOmxVenc tests.
+ * It is V4L2_BUF_FLAG_LAST for videobuf2, so set it after vb2_dqbuf() only.
+ */
+#define MSM_VIDC_USER_BUF_FLAG_IDRFRAME	0x00100000
+
 int msm_vidc_dqbuf(void *instance, struct v4l2_buffer *b)
 {
 	struct msm_vidc_inst *inst = instance;
@@ -996,6 +1002,11 @@ int msm_vidc_dqbuf(void *instance, struct v4l2_buffer *b)
 
 	if (rc)
 		return rc;
+
+	if (b->flags & V4L2_QCOM_BUF_FLAG_IDRFRAME) {
+		b->flags &= ~V4L2_QCOM_BUF_FLAG_IDRFRAME;
+		b->flags |= MSM_VIDC_USER_BUF_FLAG_IDRFRAME;
+	}
 
 	for (i = b->length - 1; i >= 0 ; i--) {
 		if (EXTRADATA_IDX(b->length) &&

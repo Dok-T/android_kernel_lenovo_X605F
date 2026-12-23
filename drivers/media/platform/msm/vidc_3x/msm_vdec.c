@@ -252,7 +252,7 @@ static struct msm_vidc_ctrl msm_vdec_ctrls[] = {
 		.name = "Extradata Type",
 		.type = V4L2_CTRL_TYPE_MENU,
 		.minimum = V4L2_MPEG_VIDC_EXTRADATA_NONE,
-		.maximum = V4L2_MPEG_VIDC_EXTRADATA_YUV_STATS,
+		.maximum = V4L2_MPEG_VIDC_EXTRADATA_VPX_COLORSPACE,
 		.default_value = V4L2_MPEG_VIDC_EXTRADATA_NONE,
 		.menu_skip_mask = ~(
 			(1 << V4L2_MPEG_VIDC_EXTRADATA_NONE) |
@@ -1103,6 +1103,18 @@ int msm_vdec_reqbufs(struct msm_vidc_inst *inst, struct v4l2_requestbuffers *b)
 	return rc;
 }
 
+/*
+ * libOmxVdec was built with the msm-3.18 struct v4l2_plane_pix_format, where
+ * bytesperline is 16 bits wide and reserved[0], which carries the number of
+ * scanlines, follows it. Both now share the 32-bit bytesperline.
+ */
+static void msm_vdec_set_stride_scanlines(struct v4l2_plane_pix_format *p,
+		u16 stride, u16 scanlines)
+{
+	p->bytesperline = stride | (u32)scanlines << 16;
+	p->reserved[0] = scanlines;
+}
+
 int msm_vdec_g_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 {
 	const struct msm_vidc_format *fmt = NULL;
@@ -1157,10 +1169,9 @@ int msm_vdec_g_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 		}
 		f->fmt.pix_mp.height = inst->prop.height[OUTPUT_PORT];
 		f->fmt.pix_mp.width = inst->prop.width[OUTPUT_PORT];
-		f->fmt.pix_mp.plane_fmt[0].bytesperline =
-			(__u16)inst->prop.width[OUTPUT_PORT];
-		f->fmt.pix_mp.plane_fmt[0].reserved[0] =
-			(__u16)inst->prop.height[OUTPUT_PORT];
+		msm_vdec_set_stride_scanlines(&f->fmt.pix_mp.plane_fmt[0],
+			inst->prop.width[OUTPUT_PORT],
+			inst->prop.height[OUTPUT_PORT]);
 	} else {
 		switch (fmt->fourcc) {
 		case V4L2_PIX_FMT_NV12:
@@ -1201,10 +1212,8 @@ int msm_vdec_g_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 
 		f->fmt.pix_mp.height = inst->prop.height[CAPTURE_PORT];
 		f->fmt.pix_mp.width = inst->prop.width[CAPTURE_PORT];
-		f->fmt.pix_mp.plane_fmt[0].bytesperline =
-			(__u16)stride;
-		f->fmt.pix_mp.plane_fmt[0].reserved[0] =
-			(__u16)scanlines;
+		msm_vdec_set_stride_scanlines(&f->fmt.pix_mp.plane_fmt[0],
+			stride, scanlines);
 	}
 
 exit:
