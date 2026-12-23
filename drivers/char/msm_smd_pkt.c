@@ -261,6 +261,42 @@ static int smd_pkt_tiocmset(struct smd_pkt_dev *smd_pkt_devp, unsigned int cmd,
 }
 
 /**
+ * smd_pkt_flush_rx() - drop the packets that nobody began to read
+ * smd_pkt_devp:        Pointer to the smd_pkt device structure.
+ *
+ * Packets are queued even while the device is closed.
+ */
+static void smd_pkt_flush_rx(struct smd_pkt_dev *smd_pkt_devp)
+{
+	struct sk_buff_head old;
+	unsigned long flags;
+
+	__skb_queue_head_init(&old);
+
+	spin_lock_irqsave(&smd_pkt_devp->queue_lock, flags);
+	skb_queue_splice_init(&smd_pkt_devp->queue, &old);
+	spin_unlock_irqrestore(&smd_pkt_devp->queue_lock, flags);
+
+	__skb_queue_purge(&old);
+}
+
+/**
+ * smd_pkt_get_termios() - report the settings of a raw 8-bit line
+ * arg:         User pointer to a struct termios.
+ */
+static int smd_pkt_get_termios(unsigned long arg)
+{
+	struct termios raw = {
+		.c_cflag = B115200 | CS8 | CREAD | CLOCAL,
+	};
+
+	raw.c_cc[VMIN] = 1;
+
+	return copy_to_user((void __user *)arg, &raw, sizeof(raw)) ?
+		-EFAULT : 0;
+}
+
+/**
  * smd_pkt_ioctl() - ioctl() syscall for the smd_pkt device
  * file:        Pointer to the file structure.
  * cmd:         IOCTL command.
@@ -329,6 +365,24 @@ static long smd_pkt_ioctl(struct file *file, unsigned int cmd,
 		break;
 	case SMD_PKT_IOCTL_QUEUE_RX_INTENT:
 		/* Return success to not break userspace client logic */
+		ret = 0;
+		break;
+	/*
+	 * smd2 and smd3 (Bluetooth) are ttys in the 3.18 kernel. The Bluetooth
+	 * HAL calls tcflush(), tcgetattr() and tcsetattr() on them, and gives
+	 * up if one fails. There is no line to set up: always raw, 8 bits.
+	 */
+	case TCFLSH:
+		if (arg == TCIFLUSH || arg == TCIOFLUSH)
+			smd_pkt_flush_rx(smd_pkt_devp);
+		ret = arg <= TCIOFLUSH ? 0 : -EINVAL;
+		break;
+	case TCGETS:
+		ret = smd_pkt_get_termios(arg);
+		break;
+	case TCSETS:
+	case TCSETSW:
+	case TCSETSF:
 		ret = 0;
 		break;
 	default:
