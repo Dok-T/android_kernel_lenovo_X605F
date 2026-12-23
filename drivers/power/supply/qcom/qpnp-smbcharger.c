@@ -35,6 +35,7 @@
 #include <linux/ratelimit.h>
 #include <linux/debugfs.h>
 #include <linux/leds.h>
+#include <linux/hrtimer.h>
 #include <linux/rtc.h>
 #include <linux/qpnp/qpnp-adc.h>
 #include <linux/batterydata-lib.h>
@@ -287,6 +288,15 @@ struct smbchg_chip {
 	struct completion		usbin_uv_raised;
 	int				pulse_cnt;
 	struct led_classdev		led_cdev;
+	struct hrtimer			led_timer;
+	struct mutex			led_lock;
+	ktime_t				led_start;
+	unsigned int			led_on_ns;
+	u8				led_level;
+	bool				led_dimming;
+	bool				led_lit;
+	bool				led_suspended;
+	bool				led_hi_power;
 	bool				skip_usb_notification;
 	struct iio_channel		*vchg_vadc_chan;
 
@@ -3887,13 +3897,84 @@ static int smbchg_chg_led_controls(struct smbchg_chip *chip)
 	return rc;
 }
 
+/*
+ * The charger can only switch its LED on or off. A lower brightness is made by
+ * switching it faster than the eye can see.
+ */
+#define CHG_LED_PERIOD_NS		(5 * NSEC_PER_MSEC)
+
+static int smbchg_chg_led_write(struct smbchg_chip *chip, u8 state)
+{
+	return smbchg_masked_write(chip, chip->bat_if_base + CMD_CHG_LED_REG,
+			LED_BLINKING_CFG_MASK, state << CHG_LED_SHIFT);
+}
+
+static enum hrtimer_restart smbchg_chg_led_timer(struct hrtimer *timer)
+{
+	struct smbchg_chip *chip = container_of(timer, struct smbchg_chip,
+			led_timer);
+	ktime_t next;
+
+	chip->led_lit = !chip->led_lit;
+	/* Do not fill the log 400 times per second if the PMIC is stuck */
+	if (smbchg_chg_led_write(chip, chip->led_lit ? CHG_LED_ON :
+				CHG_LED_OFF))
+		return HRTIMER_NORESTART;
+
+	if (chip->led_lit) {
+		/* A late start must not change how long the LED is lit */
+		chip->led_start = ktime_get();
+		next = ktime_add_ns(chip->led_start, chip->led_on_ns);
+	} else {
+		next = ktime_add_ns(chip->led_start, CHG_LED_PERIOD_NS);
+	}
+	hrtimer_set_expires(timer, next);
+
+	return HRTIMER_RESTART;
+}
+
+/* Call with led_lock held */
+static int smbchg_chg_led_apply(struct smbchg_chip *chip, u8 state)
+{
+	union power_supply_propval pval = {0, };
+	bool hi_power = state != CHG_LED_OFF;
+	int rc;
+
+	hrtimer_cancel(&chip->led_timer);
+
+	/* This rewrites the memory of the fuel gauge: only when it changes */
+	if (hi_power != chip->led_hi_power) {
+		pval.intval = hi_power;
+		power_supply_set_property(chip->bms_psy,
+				POWER_SUPPLY_PROP_HI_POWER, &pval);
+		chip->led_hi_power = hi_power;
+	}
+
+	rc = smbchg_chg_led_write(chip, state);
+	if (rc) {
+		dev_err(chip->dev, "Couldn't write CHG_LED rc=%d\n", rc);
+		return rc;
+	}
+
+	/* The timer stops with the CPUs: keep a steady light in suspend */
+	if (chip->led_dimming && !chip->led_suspended) {
+		chip->led_lit = true;
+		chip->led_on_ns = CHG_LED_PERIOD_NS / LED_FULL *
+				chip->led_level;
+		chip->led_start = ktime_get();
+		hrtimer_start(&chip->led_timer,
+				ktime_add_ns(chip->led_start, chip->led_on_ns),
+				HRTIMER_MODE_ABS);
+	}
+
+	return 0;
+}
+
 static int smbchg_chg_led_brightness_set(struct led_classdev *cdev,
 		enum led_brightness value)
 {
 	struct smbchg_chip *chip = container_of(cdev,
 			struct smbchg_chip, led_cdev);
-	union power_supply_propval pval = {0, };
-	u8 reg;
 	int rc;
 
 	if (!is_bms_psy_present(chip)) {
@@ -3901,20 +3982,16 @@ static int smbchg_chg_led_brightness_set(struct led_classdev *cdev,
 		return -ENODEV;
 	}
 
-	reg = (value > LED_OFF) ? CHG_LED_ON << CHG_LED_SHIFT :
-		CHG_LED_OFF << CHG_LED_SHIFT;
-	pval.intval = value > LED_OFF ? 1 : 0;
-	power_supply_set_property(chip->bms_psy, POWER_SUPPLY_PROP_HI_POWER,
-			&pval);
 	pr_smb(PR_STATUS,
 			"set the charger led brightness to value=%d\n",
 			value);
-	rc = smbchg_sec_masked_write(chip,
-			chip->bat_if_base + CMD_CHG_LED_REG,
-			LED_BLINKING_CFG_MASK, reg);
-	if (rc)
-		dev_err(chip->dev, "Couldn't write CHG_LED rc=%d\n",
-				rc);
+
+	mutex_lock(&chip->led_lock);
+	chip->led_level = value;
+	chip->led_dimming = value > LED_OFF && value < LED_FULL;
+	rc = smbchg_chg_led_apply(chip, value > LED_OFF ? CHG_LED_ON :
+			CHG_LED_OFF);
+	mutex_unlock(&chip->led_lock);
 
 	return rc;
 }
@@ -3926,6 +4003,9 @@ led_brightness smbchg_chg_led_brightness_get(struct led_classdev *cdev)
 			struct smbchg_chip, led_cdev);
 	u8 reg_val, chg_led_sts;
 	int rc;
+
+	if (chip->led_dimming)
+		return chip->led_level;
 
 	rc = smbchg_read(chip, &reg_val, chip->bat_if_base + CMD_CHG_LED_REG,
 			1);
@@ -3946,36 +4026,24 @@ led_brightness smbchg_chg_led_brightness_get(struct led_classdev *cdev)
 static void smbchg_chg_led_blink_set(struct smbchg_chip *chip,
 		unsigned long blinking)
 {
-	union power_supply_propval pval = {0, };
-	u8 reg;
-	int rc;
+	u8 state;
 
 	if (!is_bms_psy_present(chip)) {
 		dev_err(chip->dev, "Couldn't access bms psy\n");
 		return;
 	}
 
-	pval.intval = (blinking == 0) ? 0 : 1;
-	power_supply_set_property(chip->bms_psy, POWER_SUPPLY_PROP_HI_POWER,
-			&pval);
+	if (blinking == 0)
+		state = CHG_LED_OFF;
+	else if (blinking == 2)
+		state = LED_BLINKING_PATTERN1;
+	else
+		state = LED_BLINKING_PATTERN2;
 
-	if (blinking == 0) {
-		reg = CHG_LED_OFF << CHG_LED_SHIFT;
-	} else {
-		if (blinking == 1)
-			reg = LED_BLINKING_PATTERN2 << CHG_LED_SHIFT;
-		else if (blinking == 2)
-			reg = LED_BLINKING_PATTERN1 << CHG_LED_SHIFT;
-		else
-			reg = LED_BLINKING_PATTERN2 << CHG_LED_SHIFT;
-	}
-
-	rc = smbchg_sec_masked_write(chip,
-			chip->bat_if_base + CMD_CHG_LED_REG,
-			LED_BLINKING_CFG_MASK, reg);
-	if (rc)
-		dev_err(chip->dev, "Couldn't write CHG_LED rc=%d\n",
-				rc);
+	mutex_lock(&chip->led_lock);
+	chip->led_dimming = false;
+	smbchg_chg_led_apply(chip, state);
+	mutex_unlock(&chip->led_lock);
 }
 
 static ssize_t smbchg_chg_led_blink_store(struct device *dev,
@@ -3998,8 +4066,18 @@ static ssize_t smbchg_chg_led_blink_store(struct device *dev,
 
 static DEVICE_ATTR(blink, 0664, NULL, smbchg_chg_led_blink_store);
 
+/* Tells Android that this kernel can dim the LED */
+static ssize_t dim_levels_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return scnprintf(buf, PAGE_SIZE, "%d\n", LED_FULL);
+}
+
+static DEVICE_ATTR_RO(dim_levels);
+
 static struct attribute *led_blink_attributes[] = {
 	&dev_attr_blink.attr,
+	&dev_attr_dim_levels.attr,
 	NULL,
 };
 
@@ -4010,6 +4088,10 @@ static struct attribute_group smbchg_led_attr_group = {
 static int smbchg_register_chg_led(struct smbchg_chip *chip)
 {
 	int rc;
+
+	mutex_init(&chip->led_lock);
+	hrtimer_init(&chip->led_timer, CLOCK_MONOTONIC, HRTIMER_MODE_ABS);
+	chip->led_timer.function = smbchg_chg_led_timer;
 
 	chip->led_cdev.name = "red";
 	/* The LED triggers call from a timer, the bms property can sleep */
@@ -8604,11 +8686,25 @@ votables_cleanup:
 	return rc;
 }
 
+static void smbchg_chg_led_set_suspended(struct smbchg_chip *chip,
+		bool suspended)
+{
+	if (!chip->cfg_chg_led_support || chip->schg_version != QPNP_SCHG_LITE)
+		return;
+
+	mutex_lock(&chip->led_lock);
+	chip->led_suspended = suspended;
+	if (chip->led_dimming)
+		smbchg_chg_led_apply(chip, CHG_LED_ON);
+	mutex_unlock(&chip->led_lock);
+}
+
 static int smbchg_remove(struct platform_device *pdev)
 {
 	struct smbchg_chip *chip = dev_get_drvdata(&pdev->dev);
 
 	cancel_delayed_work_sync(&chip->sw_jeita_work);
+	smbchg_chg_led_set_suspended(chip, true);
 	debugfs_remove_recursive(chip->debug_root);
 
 	destroy_votable(chip->aicl_deglitch_short_votable);
@@ -8628,6 +8724,8 @@ static void smbchg_shutdown(struct platform_device *pdev)
 {
 	struct smbchg_chip *chip = dev_get_drvdata(&pdev->dev);
 	int rc;
+
+	smbchg_chg_led_set_suspended(chip, true);
 
 	if (!(chip->wa_flags & SMBCHG_RESTART_WA))
 		return;
@@ -8735,7 +8833,20 @@ static void smbchg_shutdown(struct platform_device *pdev)
 	pr_smb(PR_STATUS, "wrote power off configurations\n");
 }
 
+static int __maybe_unused smbchg_suspend(struct device *dev)
+{
+	smbchg_chg_led_set_suspended(dev_get_drvdata(dev), true);
+	return 0;
+}
+
+static int __maybe_unused smbchg_resume(struct device *dev)
+{
+	smbchg_chg_led_set_suspended(dev_get_drvdata(dev), false);
+	return 0;
+}
+
 static const struct dev_pm_ops smbchg_pm_ops = {
+	SET_SYSTEM_SLEEP_PM_OPS(smbchg_suspend, smbchg_resume)
 };
 
 MODULE_DEVICE_TABLE(spmi, smbchg_id);
