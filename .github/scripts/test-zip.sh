@@ -21,6 +21,16 @@ truncate -s 67108864 "$top/before"
 unzip -q -p "$zip" META-INF/com/google/android/update-binary > "$top/ub"
 unzip -q -p "$zip" Image.gz-dtb > "$top/kernel"
 
+# The dd of TWRP is the one of toolbox, built without conv=
+mkdir "$top/bin"
+cat > "$top/bin/dd" <<'SH'
+#!/bin/sh
+for a; do case $a in conv=*) echo "dd: conv option disabled" >&2; exit 1 ;; esac; done
+exec /usr/bin/dd "$@"
+SH
+chmod 755 "$top/bin/dd"
+export PATH=$top/bin:$PATH
+
 # prepare <case>: own directory for each case, they run at the same time
 prepare() {
   t=$top/$1

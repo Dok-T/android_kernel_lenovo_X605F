@@ -77,9 +77,10 @@ grep -q '^cmdline=.* androidboot.usbconfigfs=true$' header || die "the command l
 cd ..
 
 ui "- Writing the boot partition"
-dd if=new.img of="$BOOT" bs=1048576 conv=notrunc 2> /dev/null && sync
+# No conv= option: the dd of TWRP refuses it ("conv option disabled")
+dd if=new.img of="$BOOT" bs=1048576 2> /dev/null && sync
 if ! cmp -s "$BOOT" new.img; then
-  dd if=old.img of="$BOOT" bs=1048576 conv=notrunc 2> /dev/null; sync
+  dd if=old.img of="$BOOT" bs=1048576 2> /dev/null; sync
   cmp -s "$BOOT" old.img && die "write failed" "The old boot image was put back."
   die "write failed" "DO NOT RESTART. Install the saved image on Boot from TWRP first."
 fi
