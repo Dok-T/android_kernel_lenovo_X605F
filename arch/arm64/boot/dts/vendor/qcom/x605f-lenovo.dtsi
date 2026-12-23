@@ -246,13 +246,11 @@
 	};
 };
 
+/* MPP2 drives the blue LED: no thermistor on it, r33 read -40 C there */
 &pm8953_vadc {
-	pinctrl-0 = <&pa_therm1_default &x605f_case_therm_default>;
+	pinctrl-0 = <&x605f_case_therm_default>;
 
-	pa_therm1 {
-		qcom,scale-fn-type = <1>; /* SCALE_THERM_100K_PULLUP */
-		qcom,iio-chan-type-override = "IIO_TEMP";
-	};
+	/delete-node/ pa_therm1;
 
 	case_therm {
 		reg = <VADC_P_MUX4_1_1>;
@@ -279,26 +277,46 @@
 	};
 };
 
+/*
+ * Green LED on MPP2 of the PMI8950, blue LED on MPP2 of the PM8953. Lenovo
+ * dims them with a PWM and a sink current of 20 mA; here the brightness is
+ * the sink current, up to the same 20 mA.
+ */
+#define X605F_LED_MPP \
+	linux,default-trigger = "none"; \
+	qcom,default-state = "off"; \
+	qcom,max-current = <20>; \
+	qcom,current-setting = <20>; \
+	qcom,id = <6>; \
+	qcom,mode = "manual"; \
+	qcom,source-sel = <1>; \
+	qcom,mode-ctrl = <0x60>
+
 &spmi_bus {
 	qcom,pmi8950@2 {
 		x605f_bcl: bcl@4200 {
 			#thermal-sensor-cells = <1>;
 		};
 
-		/* The other Lenovo LED, on MPP2 of the PM8953, shares its pin with the pa_therm1 thermistor */
 		qcom,leds@a100 {
 			status = "okay";
 			qcom,led_mpp_2 {
 				label = "mpp";
 				linux,name = "green";
-				linux,default-trigger = "none";
-				qcom,default-state = "off";
-				qcom,max-current = <40>;
-				qcom,current-setting = <20>;
-				qcom,id = <6>;
-				qcom,mode = "manual";
-				qcom,source-sel = <1>;
-				qcom,mode-ctrl = <0x60>;
+				X605F_LED_MPP;
+			};
+		};
+	};
+
+	qcom,pm8953@0 {
+		qcom,leds@a100 {
+			compatible = "qcom,leds-qpnp";
+			reg = <0xa100 0x100>;
+			status = "okay";
+			qcom,led_mpp_2 {
+				label = "mpp";
+				linux,name = "blue";
+				X605F_LED_MPP;
 			};
 		};
 	};

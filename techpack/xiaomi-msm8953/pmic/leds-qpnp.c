@@ -909,19 +909,15 @@ static int qpnp_mpp_set(struct qpnp_led_data *led)
 			pwm_enable(led->mpp_cfg->pwm_cfg->pwm_dev);
 			led->mpp_cfg->pwm_cfg->pwm_enabled = 1;
 		} else {
-			if (led->cdev.brightness < LED_MPP_CURRENT_MIN)
-				led->cdev.brightness = LED_MPP_CURRENT_MIN;
-			else {
-				/*
-				 * PMIC supports LED intensity from 5mA - 40mA
-				 * in steps of 5mA. Brightness is rounded to
-				 * 5mA or nearest lower supported values
-				 */
-				led->cdev.brightness /= LED_MPP_CURRENT_MIN;
-				led->cdev.brightness *= LED_MPP_CURRENT_MIN;
-			}
-
-			val = (led->cdev.brightness / LED_MPP_CURRENT_MIN) - 1;
+			/*
+			 * The PMIC sinks from 5 mA to max_current, in steps
+			 * of 5 mA. The brightness goes from 1 to 255, as in
+			 * PWM mode, so that a color made of several LEDs
+			 * keeps its proportions.
+			 */
+			val = DIV_ROUND_UP(led->cdev.brightness *
+				(led->max_current / LED_MPP_CURRENT_PER_SETTING),
+				MPP_MAX_LEVEL) - 1;
 
 			rc = qpnp_led_masked_write(led,
 					LED_MPP_SINK_CTRL(led->base),
@@ -1890,10 +1886,7 @@ static int qpnp_led_set_max_brightness(struct qpnp_led_data *led)
 		led->cdev.max_brightness = RGB_MAX_LEVEL;
 		break;
 	case QPNP_ID_LED_MPP:
-		if (led->mpp_cfg->pwm_mode == MANUAL_MODE)
-			led->cdev.max_brightness = led->max_current;
-		else
-			led->cdev.max_brightness = MPP_MAX_LEVEL;
+		led->cdev.max_brightness = MPP_MAX_LEVEL;
 		break;
 	case QPNP_ID_LED_GPIO:
 			led->cdev.max_brightness = led->max_current;
