@@ -5,3 +5,4 @@
 #define X605F_BCL_CPU_STATE	3
 #include "sda450-x605f.dts"
 #include "x605f-overclock.dtsi"
+#include "x605f-fast-charge.dtsi"

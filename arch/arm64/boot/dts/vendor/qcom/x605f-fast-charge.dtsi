@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Lenovo TB-X605F: charge above the Lenovo limits, for the overclock device trees only.
+ * Battery: 3000 mA in place of 2400 mA, the maximum of the PMI8950 (0.62 C for the 4850 mAh battery).
+ * Input: 3 A at 5 V if the Type-C charger advertises it (else 2 A), 1.8 A for Quick Charge 2.0, 3 A for 3.0.
+ * The temperature limits stay: 1400 mA below 15 C, 2400 mA and 4.10 V above 45 C, no charge at 0 C and above 50 C.
+ * The maximum charge current of the Lenovo cells is not published. Untested on the tablet.
+ */
+
+&qpnp_smbcharger {
+	qcom,fastchg-current-ma = <3000>;
+	x605f,fast-charge;
+};

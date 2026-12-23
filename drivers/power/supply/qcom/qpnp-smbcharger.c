@@ -164,6 +164,7 @@ struct smbchg_chip {
 	bool				skip_usb_suspend_for_fake_battery;
 	bool				hvdcp_not_supported;
 	bool				ignore_typec_current;
+	bool				fast_charge;
 	bool				otg_pinctrl;
 	u8				original_usbin_allowance;
 	struct parallel_usb_cfg		parallel;
@@ -4323,6 +4324,14 @@ static int smbchg_change_usb_supply_type(struct smbchg_chip *chip,
 	else
 		current_limit_ma = smbchg_default_dcp_icl_ma;
 
+	/*
+	 * Above the 2 A of the Lenovo charger, only for a 5 V wall charger
+	 * that advertises more on the Type-C port (3 A).
+	 */
+	if (chip->fast_charge && type == POWER_SUPPLY_TYPE_USB_DCP)
+		current_limit_ma = max(current_limit_ma,
+					chip->typec_current_ma);
+
 	pr_smb(PR_STATUS, "Type %d: setting mA = %d\n",
 		type, current_limit_ma);
 	rc = vote(chip->usb_icl_votable, PSY_ICL_VOTER, true,
@@ -7663,6 +7672,13 @@ static int smb_parse_dt(struct smbchg_chip *chip)
 		smbchg_default_dcp_icl_ma = 2000;
 		smbchg_default_hvdcp_icl_ma = 1500;
 		smbchg_default_hvdcp3_icl_ma = 2500;
+	}
+
+	/* Above the Lenovo limits: the Quick Charge defaults of this driver */
+	chip->fast_charge = of_property_read_bool(node, "x605f,fast-charge");
+	if (chip->fast_charge) {
+		smbchg_default_hvdcp_icl_ma = 1800;
+		smbchg_default_hvdcp3_icl_ma = 3000;
 	}
 
 	if (of_find_property(node, "qcom,thermal-mitigation",
