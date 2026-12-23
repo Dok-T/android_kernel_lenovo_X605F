@@ -170,6 +170,8 @@
 	 * enabled as a backstop at the wider fuel gauge thresholds below.
 	 */
 	lenovo,sw-jeita;
+	/* 2 A from a wall charger, 0.9 A with the Type-C limit of a USB-A cable */
+	lenovo,ignore-typec-current;
 	qcom,jeita-temp-hard-limit = <1>;
 };
 

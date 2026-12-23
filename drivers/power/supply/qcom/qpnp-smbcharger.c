@@ -163,6 +163,7 @@ struct smbchg_chip {
 	bool				restricted_charging;
 	bool				skip_usb_suspend_for_fake_battery;
 	bool				hvdcp_not_supported;
+	bool				ignore_typec_current;
 	bool				otg_pinctrl;
 	u8				original_usbin_allowance;
 	struct parallel_usb_cfg		parallel;
@@ -4305,8 +4306,11 @@ static int smbchg_change_usb_supply_type(struct smbchg_chip *chip,
 	 * Type-C only supports STD(900), MEDIUM(1500) and HIGH(3000) current
 	 * modes, skip all BC 1.2 current if external typec is supported.
 	 * Note: for SDP supporting current based on USB notifications.
+	 * Lenovo uses the BC 1.2 current: a charger with a USB-A to USB-C
+	 * cable reports STD, whatever it can deliver.
 	 */
-	if (chip->typec_psy && (type != POWER_SUPPLY_TYPE_USB))
+	if (chip->typec_psy && !chip->ignore_typec_current &&
+			(type != POWER_SUPPLY_TYPE_USB))
 		current_limit_ma = chip->typec_current_ma;
 	else if (type == POWER_SUPPLY_TYPE_USB)
 		current_limit_ma = DEFAULT_SDP_MA;
@@ -7651,6 +7655,15 @@ static int smb_parse_dt(struct smbchg_chip *chip)
 		of_property_read_bool(node, "qcom,chg-led-sw-controls");
 	chip->cfg_chg_led_support =
 		of_property_read_bool(node, "qcom,chg-led-support");
+
+	/* Input current limits of the Lenovo 3.18 charger driver */
+	chip->ignore_typec_current =
+		of_property_read_bool(node, "lenovo,ignore-typec-current");
+	if (chip->ignore_typec_current) {
+		smbchg_default_dcp_icl_ma = 2000;
+		smbchg_default_hvdcp_icl_ma = 1500;
+		smbchg_default_hvdcp3_icl_ma = 2500;
+	}
 
 	if (of_find_property(node, "qcom,thermal-mitigation",
 					&chip->thermal_levels)) {
