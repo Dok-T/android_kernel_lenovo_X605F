@@ -854,6 +854,8 @@ static int fts_read_touchdata(struct fts_ts_data *data)
 
 #if FTS_GESTURE_EN
     if (0 == fts_gesture_readdata(data)) {
+        /* Android needs time to read the key before the next suspend */
+        pm_wakeup_event(&client->dev, 1000);
         FTS_INFO("succuss to get gesture data in irq handler");
         return 1;
     }
@@ -1504,6 +1506,7 @@ static int fts_ts_probe(struct i2c_client *client, const struct i2c_device_id *i
     }
 
 #if FTS_GESTURE_EN
+    device_init_wakeup(&client->dev, true);
     ret = fts_gesture_init(ts_data);
     if (ret) {
         FTS_ERROR("init gesture fail");

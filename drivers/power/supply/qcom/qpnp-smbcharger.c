@@ -3858,7 +3858,7 @@ static int smbchg_chg_led_controls(struct smbchg_chip *chip)
 	return rc;
 }
 
-static void smbchg_chg_led_brightness_set(struct led_classdev *cdev,
+static int smbchg_chg_led_brightness_set(struct led_classdev *cdev,
 		enum led_brightness value)
 {
 	struct smbchg_chip *chip = container_of(cdev,
@@ -3869,7 +3869,7 @@ static void smbchg_chg_led_brightness_set(struct led_classdev *cdev,
 
 	if (!is_bms_psy_present(chip)) {
 		dev_err(chip->dev, "Couldn't access bms psy\n");
-		return;
+		return -ENODEV;
 	}
 
 	reg = (value > LED_OFF) ? CHG_LED_ON << CHG_LED_SHIFT :
@@ -3886,6 +3886,8 @@ static void smbchg_chg_led_brightness_set(struct led_classdev *cdev,
 	if (rc)
 		dev_err(chip->dev, "Couldn't write CHG_LED rc=%d\n",
 				rc);
+
+	return rc;
 }
 
 static enum
@@ -3981,7 +3983,8 @@ static int smbchg_register_chg_led(struct smbchg_chip *chip)
 	int rc;
 
 	chip->led_cdev.name = "red";
-	chip->led_cdev.brightness_set = smbchg_chg_led_brightness_set;
+	/* The LED triggers call from a timer, the bms property can sleep */
+	chip->led_cdev.brightness_set_blocking = smbchg_chg_led_brightness_set;
 	chip->led_cdev.brightness_get = smbchg_chg_led_brightness_get;
 
 	rc = led_classdev_register(chip->dev, &chip->led_cdev);
