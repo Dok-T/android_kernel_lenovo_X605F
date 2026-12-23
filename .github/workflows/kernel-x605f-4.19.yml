@@ -69,6 +69,8 @@ jobs:
               HID_PLAYSTATION HID_WACOM INPUT_JOYDEV F2FS_FS_COMPRESSION; do
             grep -Fxq "CONFIG_$opt=y" out/.config || { echo "Missing CONFIG_$opt"; exit 1; }
           done
+          # With binderfs the driver no longer creates /dev/binder, and the init of Android 9 and 10 does not mount it
+          if grep -Fxq CONFIG_ANDROID_BINDERFS=y out/.config; then echo "CONFIG_ANDROID_BINDERFS must stay off"; exit 1; fi
           # Everything built in, as the LibreHU lto32 kernels: no loadable module
           if grep -E '=m$' out/.config; then echo "Loadable modules left"; exit 1; fi
           dtb=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f.dtb
