@@ -373,7 +373,10 @@ static const struct fs_context_operations sdcardfs_context_options_ops = {
 static int sdcardfs_init_fs_context(struct fs_context *fc)
 {
 	struct sdcardfs_context_options *fc_opts =
-		kmalloc(sizeof(struct sdcardfs_context_options), GFP_KERNEL);
+		kzalloc(sizeof(struct sdcardfs_context_options), GFP_KERNEL);
+
+	if (!fc_opts)
+		return -ENOMEM;
 
 	/* by default, we use AID_MEDIA_RW as uid, gid */
 	fc_opts->opts.fs_low_uid = AID_MEDIA_RW;
