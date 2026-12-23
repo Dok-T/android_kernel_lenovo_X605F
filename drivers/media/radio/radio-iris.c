@@ -550,8 +550,11 @@ static void radio_hci_cmd_task(unsigned long arg)
 		atomic_set(&hdev->cmd_cnt, 1);
 	}
 
+	if (!atomic_read(&hdev->cmd_cnt))
+		return;
+
 	skb = skb_dequeue(&hdev->cmd_q);
-	if (atomic_read(&hdev->cmd_cnt) && skb) {
+	if (skb) {
 		kfree_skb(hdev->sent_cmd);
 		hdev->sent_cmd = skb_clone(skb, GFP_ATOMIC);
 		if (hdev->sent_cmd) {
@@ -564,6 +567,17 @@ static void radio_hci_cmd_task(unsigned long arg)
 		}
 	}
 
+}
+
+/*
+ * The controller answered a command: allow the next one. cmd_cnt used to
+ * work only because kmalloc() left a random positive value in it.
+ */
+static void radio_hci_cmd_done(struct radio_hci_dev *hdev)
+{
+	atomic_set(&hdev->cmd_cnt, 1);
+	if (!skb_queue_empty(&hdev->cmd_q))
+		tasklet_schedule(&hdev->cmd_task);
 }
 
 static void radio_hci_rx_task(unsigned long arg)
@@ -602,6 +616,8 @@ int radio_hci_register_dev(struct radio_hci_dev *hdev)
 	}
 
 	hdev->flags = 0;
+	hdev->sent_cmd = NULL;
+	atomic_set(&hdev->cmd_cnt, 1);
 
 	tasklet_init(&hdev->cmd_task, radio_hci_cmd_task, (unsigned long)
 		hdev);
@@ -641,6 +657,8 @@ int radio_hci_unregister_dev(void)
 	skb_queue_purge(&hdev->rx_q);
 	skb_queue_purge(&hdev->cmd_q);
 	skb_queue_purge(&hdev->raw_q);
+	kfree_skb(hdev->sent_cmd);
+	hdev->sent_cmd = NULL;
 
 	radio->fm_hdev = NULL;
 	return 0;
@@ -3068,10 +3086,12 @@ void radio_hci_event_packet(struct radio_hci_dev *hdev, struct sk_buff *skb)
 		break;
 
 	case HCI_EV_CMD_COMPLETE:
+		radio_hci_cmd_done(hdev);
 		hci_cmd_complete_event(hdev, skb);
 		break;
 
 	case HCI_EV_CMD_STATUS:
+		radio_hci_cmd_done(hdev);
 		hci_cmd_status_event(hdev, skb);
 		break;
 

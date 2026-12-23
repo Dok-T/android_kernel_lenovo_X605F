@@ -24,9 +24,8 @@
 struct radio_data {
 	struct radio_hci_dev *hdev;
 	struct tasklet_struct   rx_task;
+	struct sk_buff_head	rx_q;
 	struct rpmsg_endpoint  *fm_channel;
-	unsigned  char *data;
-	int length;
 };
 struct radio_data hs;
 DEFINE_MUTEX(fm_smd_enable);
@@ -46,40 +45,29 @@ static void radio_hci_smd_destruct(struct radio_hci_dev *hdev)
 
 static void radio_hci_smd_recv_event(unsigned long temp)
 {
-	int len;
-	int rc;
 	struct sk_buff *skb;
-	unsigned  char *buf;
-	FMDBG("smd_recv event: is called\n");
-	len = hs.length;
-	buf = hs.data;
-	skb = alloc_skb(len, GFP_ATOMIC);
-	if (!skb) {
-		FMDERR("Memory not allocated for the socket\n");
-		return;
-	}
 
-	memcpy(skb_put(skb, len), buf, len);
-	skb_orphan(skb);
-	skb->dev = (struct net_device   *)hs.hdev;
-	rc = radio_hci_recv_frame(skb);
-	kfree(buf);
+	FMDBG("smd_recv event: is called\n");
+	while ((skb = skb_dequeue(&hs.rx_q))) {
+		skb->dev = (struct net_device   *)hs.hdev;
+		radio_hci_recv_frame(skb);
+	}
 }
 
 static int radio_hci_smd_send_frame(struct sk_buff *skb)
 {
-	int len = 0;
-	FMDBG("hci_send_frame: is called\n");
-	FM_INFO("skb %pK\n", skb);
+	struct rpmsg_endpoint *ept = READ_ONCE(hs.fm_channel);
+	int ret = -ENODEV;
 
-	len = rpmsg_send(hs.fm_channel, skb->data, skb->len);
-	if (len < skb->len) {
-		FMDERR("Failed to write Data %d\n", len);
-		kfree_skb(skb);
-		return -ENODEV;
-	}
+	FMDBG("hci_send_frame: is called\n");
+
+	/* Called from a tasklet: rpmsg_send() can sleep */
+	if (ept)
+		ret = rpmsg_trysend(ept, skb->data, skb->len);
+	if (ret)
+		FMDERR("Failed to write Data %d\n", ret);
 	kfree_skb(skb);
-	return 0;
+	return ret;
 }
 
 
@@ -113,12 +101,10 @@ static int radio_hci_smd_register_dev(struct radio_data *hsmd)
 	FMDBG("smd_register event: is called\n");
 	if (hsmd == NULL)
 		return -ENODEV;
-	hdev = kmalloc(sizeof(struct radio_hci_dev), GFP_KERNEL);
+	hdev = kzalloc(sizeof(*hdev), GFP_KERNEL);
 	if (hdev == NULL)
 		return -ENODEV;
 
-	tasklet_init(&hsmd->rx_task, radio_hci_smd_recv_event,
-				(unsigned long) hsmd);
 	hdev->send = radio_hci_smd_send_frame;
 	hdev->destruct = radio_hci_smd_destruct;
 	hdev->close_smd = radio_hci_smd_exit;
@@ -136,10 +122,11 @@ static int radio_hci_smd_register_dev(struct radio_data *hsmd)
 static void radio_hci_smd_deregister(void)
 {
 	FM_INFO("smd_deregister: is called\n");
+	tasklet_kill(&hs.rx_task);
+	skb_queue_purge(&hs.rx_q);
 	radio_hci_unregister_dev();
 	kfree(hs.hdev);
 	hs.hdev = NULL;
-	hs.fm_channel = 0;
 	fmsmd_set = 0;
 }
 
@@ -147,19 +134,21 @@ static void radio_hci_smd_deregister(void)
 static int qcom_smd_fm_callback(struct rpmsg_device *rpdev,
 			void *data, int len, void *priv, u32 addr)
 {
-	FM_INFO("fm_callback: is called\n");
+	struct sk_buff *skb;
+
+	FMDBG("fm_callback: is called\n");
 	if (!len) {
 		FMDERR("length received is NULL\n");
 		return -EINVAL;
 	}
 
-	hs.data = kmemdup((unsigned char *)data, len, GFP_ATOMIC);
-	if (!hs.data) {
-		FMDERR("Memory not allocated\n");
+	skb = alloc_skb(len, GFP_ATOMIC);
+	if (!skb)
 		return -ENOMEM;
-	}
 
-	hs.length = len;
+	/* Several events can arrive before the tasklet runs: keep them all */
+	skb_put_data(skb, data, len);
+	skb_queue_tail(&hs.rx_q, skb);
 	tasklet_schedule(&hs.rx_task);
 	return 0;
 }
@@ -169,15 +158,16 @@ static int qcom_smd_fm_probe(struct rpmsg_device *rpdev)
 	int ret;
 
 	FM_INFO("fm_probe: is called\n");
-	if (chan_opened) {
+	WRITE_ONCE(hs.fm_channel, rpdev->ept);
+	if (hs.hdev) {
 		FMDBG("Channel is already opened\n");
 		return 0;
 	}
 
-	hs.fm_channel = rpdev->ept;
 	ret = radio_hci_smd_register_dev(&hs);
 	if (ret < 0) {
 		FMDERR("Failed to register with rpmsg device\n");
+		WRITE_ONCE(hs.fm_channel, NULL);
 		chan_opened = false;
 		return ret;
 	}
@@ -189,6 +179,11 @@ static int qcom_smd_fm_probe(struct rpmsg_device *rpdev)
 static void qcom_smd_fm_remove(struct rpmsg_device *rpdev)
 {
 	FM_INFO("fm_remove: is called\n");
+	WRITE_ONCE(hs.fm_channel, NULL);
+	/* Closed by radio_hci_smd_exit(): there is nothing to report */
+	if (!chan_opened)
+		return;
+
 	reset_worker = kzalloc(sizeof(*reset_worker), GFP_ATOMIC);
 	if (reset_worker) {
 		INIT_WORK(reset_worker, send_disable_event);
@@ -223,6 +218,9 @@ static int radio_hci_smd_init(void)
 		return 0;
 	}
 
+	skb_queue_head_init(&hs.rx_q);
+	tasklet_init(&hs.rx_task, radio_hci_smd_recv_event, 0);
+
 	ret = register_rpmsg_driver(&qcom_smd_fm_driver);
 	if (ret < 0) {
 		FMDERR("%s: Failed to register with rpmsg\n", __func__);
@@ -241,9 +239,9 @@ static void radio_hci_smd_exit(void)
 	}
 
 	/* this should be called with fm_smd_enable lock held */
-	radio_hci_smd_deregister();
-	unregister_rpmsg_driver(&qcom_smd_fm_driver);
 	chan_opened = false;
+	unregister_rpmsg_driver(&qcom_smd_fm_driver);
+	radio_hci_smd_deregister();
 }
 
 static int hcismd_fm_set_enable(const char *val, const struct kernel_param *kp)
