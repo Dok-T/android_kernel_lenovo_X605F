@@ -390,3 +390,12 @@
 		};
 	};
 };
+
+/*
+ * The Lenovo 3.18 device tree does not say that the bootloader loads cmnlib64,
+ * so its driver loads it before the first 64-bit trusted application
+ * (keymaster64). Do the same.
+ */
+&qcom_seecom {
+	/delete-property/ qcom,commonlib64-loaded-by-uefi;
+};
