@@ -1,8 +1,8 @@
 name: X605F kernel 4.19
 # Lenovo TB-X605F port of the 4.19 MSM8953 tree: vendor/x605f_defconfig plus the peripherals fragment,
 # Image.gz-dtb with the X605F DTB only. As the LibreHU kernels: every push builds (documentation alone does not),
-# and a build of the 4.19 branch updates the latest-4.19 prerelease. It has two TWRP zips that replace the kernel in
-# the boot partition, for the Lenovo ROM and for LineageOS: stock clocks, and overclock (same kernel, other DTB).
+# and a build of the 4.19 branch updates the latest-4.19 prerelease. It has three TWRP zips that replace the kernel in
+# the boot partition, for the Lenovo ROM and for LineageOS: stock clocks, and two overclocks (same kernel, other DTB).
 on:
   push:
     branches: ['4.19']
@@ -82,6 +82,9 @@ jobs:
           mk vendor/qcom/sda450-x605f-oc.dtb
           oc=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f-oc.dtb
           test -s "$oc" && ! cmp -s "$dtb" "$oc" || exit 1
+          mk vendor/qcom/sda450-x605f-oc2208.dtb
+          oc2=out/arch/arm64/boot/dts/vendor/qcom/sda450-x605f-oc2208.dtb
+          test -s "$oc2" && ! cmp -s "$oc" "$oc2" || exit 1
           charger=/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,qpnp-smbcharger
           fg=/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,fg
           cpu=/soc/qcom,cpu-clock-8953@b116000
@@ -103,7 +106,9 @@ jobs:
           }
           check_board "$dtb" 1804800000 600000000
           check_board "$oc" 2016000000 650000000
+          check_board "$oc2" 2208000000 700000000
           mv "$oc" oc.dtb
+          mv "$oc2" oc2208.dtb
           mk -j"$(nproc)" Image.gz-dtb modules
           test -s out/arch/arm64/boot/Image.gz-dtb
           cat out/arch/arm64/boot/Image.gz "$dtb" | cmp - out/arch/arm64/boot/Image.gz-dtb
@@ -115,6 +120,7 @@ jobs:
           python3 -c 'import struct; t, z = struct.unpack_from("<QQ", open("out/arch/arm64/boot/Image", "rb").read(24), 8); print(f"kernel end {0x80000000 + t + z:#x}"); raise SystemExit(t + z > 0x3300000)'
           cp out/arch/arm64/boot/Image.gz-dtb "$dtb" dist/
           cat out/arch/arm64/boot/Image.gz oc.dtb > Image-oc.gz-dtb
+          cat out/arch/arm64/boot/Image.gz oc2208.dtb > Image-oc2208.gz-dtb
           cp out/.config dist/kernel.config
           (cd out && find . -name '*.ko' -print0 | tar -czf ../dist/modules.tar.gz --null -T -)
       - name: Cache statistics
@@ -134,12 +140,14 @@ jobs:
         run: |
           exec > >(tee -a build.log) 2>&1
           sudo apt-get install -y -qq qemu-user-static busybox-static zip unzip > /dev/null
-          zip="X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}.zip"
-          .github/scripts/make-zip.sh dist/Image.gz-dtb "4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}" "dist/$zip"
-          .github/scripts/test-zip.sh "dist/$zip"
-          zip="X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock.zip"
-          .github/scripts/make-zip.sh Image-oc.gz-dtb "4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock" "dist/$zip"
-          .github/scripts/test-zip.sh "dist/$zip"
+          kernel_zip() {
+            local version="4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}$2"
+            .github/scripts/make-zip.sh "$1" "$version" "dist/X605F-kernel-$version.zip"
+            .github/scripts/test-zip.sh "dist/X605F-kernel-$version.zip"
+          }
+          kernel_zip dist/Image.gz-dtb ""
+          kernel_zip Image-oc.gz-dtb -overclock
+          kernel_zip Image-oc2208.gz-dtb -overclock-2208
           (cd dist && sha256sum -- * > SHA256SUMS)
       - uses: actions/upload-artifact@v6
         if: always()
@@ -172,7 +180,9 @@ jobs:
             echo
             echo "**To install:** flash \`X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}.zip\` in TWRP, with an unlocked bootloader. It replaces the kernel of the installed ROM and saves the old boot image in \`X605F-boot\` (microSD or internal storage)."
             echo
-            echo "**Overclock:** \`X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock.zip\` is the same kernel with a CPU limit of 2016 MHz (stock 1804.8) and a GPU limit of 650 MHz (stock 600). Never tried on a tablet: it can hang, restart, corrupt data or run hot. Use it only after the first zip starts and is stable."
+            echo "**Overclock:** \`X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock.zip\` is the same kernel with a CPU limit of 2016 MHz (stock 1804.8) and a GPU limit of 650 MHz (stock 600). The owner of the project reports that r33 runs on one tablet; another chip can behave differently."
+            echo
+            echo "**Overclock 2208:** \`X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock-2208.zip\` goes to 2208 MHz for the CPU and 700 MHz for the GPU. The chip has no factory voltage above 2016 MHz: the kernel calculates it, up to the limit of the platform (1.065 V). Never tried on a tablet: it can hang, restart, corrupt data or run hot. Keep a backup, and use it only if the first overclock is stable."
             echo
             echo "**Known limits:** access to data encrypted by the Lenovo ROM (req-crypt) is new and has never run on a tablet. An error there can damage data: keep a backup on a PC, and refuse the reset if Android offers one. No Wi-Fi with a LineageOS build made for the 3.18 kernel: its wlan.ko does not load here."
             echo

@@ -759,6 +759,32 @@ static int cpr4_apss_parse_misc_fuse_voltage_adjustments(
 }
 
 /**
+ * cpr4_apss_extrapolate() - extend the line between two known points above
+ *		the upper one
+ * @x1		Lower known x value
+ * @y1		Lower known y value
+ * @x2		Upper known x value
+ * @y2		Upper known y value
+ * @x		x value above x2
+ *
+ * Returns y where (x, y) falls on the line through (x1, y1) and (x2, y2).  It
+ * is required that x1 < x2, y1 <= y2, and x2 <= x.  If these conditions are not
+ * met, then y2 will be returned.
+ */
+static u64 cpr4_apss_extrapolate(u64 x1, u64 y1, u64 x2, u64 y2, u64 x)
+{
+	u64 temp;
+
+	if (x1 >= x2 || y1 > y2 || x < x2)
+		return y2;
+
+	temp = (x - x2) * (y2 - y1);
+	do_div(temp, (u32)(x2 - x1));
+
+	return y2 + temp;
+}
+
+/**
  * cpr4_apss_calculate_open_loop_voltages() - calculate the open-loop
  *		voltage for each corner of a CPR3 regulator
  * @vreg:		Pointer to the CPR3 regulator
@@ -870,6 +896,14 @@ static int cpr4_apss_calculate_open_loop_voltages(struct cpr3_regulator *vreg)
 	}
 
 	/*
+	 * qcom,cpr-corner-fmax-map can end below the highest corner: the
+	 * highest fuse corner then describes the corner of the map, and not
+	 * the highest one.
+	 */
+	i = vreg->fuse_corner_count - 1;
+	fmax_corner[i] = min(fmax_corner[i], vreg->fuse_corner_map[i]);
+
+	/*
 	 * Interpolation is not possible for corners mapped to the lowest fuse
 	 * corner so use the fuse corner value directly.
 	 */
@@ -888,6 +922,13 @@ static int cpr4_apss_calculate_open_loop_voltages(struct cpr3_regulator *vreg)
 				freq_low, volt_low, freq_high, volt_high,
 				vreg->corner[j].proc_freq);
 	}
+
+	/* Corners above the highest fused one continue the last segment. */
+	i = vreg->fuse_corner_count - 1;
+	for (j = fmax_corner[i] + 1; j < vreg->corner_count; j++)
+		vreg->corner[j].open_loop_volt = cpr4_apss_extrapolate(
+			freq_low, volt_low, freq_high, volt_high,
+			vreg->corner[j].proc_freq);
 
 done:
 	if (rc == 0) {
@@ -1120,6 +1161,14 @@ static int cpr4_apss_calculate_target_quotients(struct cpr3_regulator *vreg)
 	}
 
 	/*
+	 * qcom,cpr-corner-fmax-map can end below the highest corner: the
+	 * highest fuse corner then describes the corner of the map, and not
+	 * the highest one.
+	 */
+	i = vreg->fuse_corner_count - 1;
+	fmax_corner[i] = min(fmax_corner[i], vreg->fuse_corner_map[i]);
+
+	/*
 	 * Interpolation is not possible for corners mapped to the lowest fuse
 	 * corner so use the fuse corner value directly.
 	 */
@@ -1188,6 +1237,13 @@ static int cpr4_apss_calculate_target_quotients(struct cpr3_regulator *vreg)
 				freq_low, quot_low[i], freq_high, quot_high[i],
 				vreg->corner[j].proc_freq);
 	}
+
+	/* Corners above the highest fused one continue the last segment. */
+	i = vreg->fuse_corner_count - 1;
+	for (j = fmax_corner[i] + 1; j < vreg->corner_count; j++)
+		vreg->corner[j].target_quot[ro] = cpr4_apss_extrapolate(
+			freq_low, quot_low[i], freq_high, quot_high[i],
+			vreg->corner[j].proc_freq);
 
 	/* Perform per-corner target quotient adjustment */
 	for (i = 0; i < vreg->corner_count; i++) {
