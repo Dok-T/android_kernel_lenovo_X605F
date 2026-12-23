@@ -25,6 +25,7 @@
 #include <linux/msm-bus.h>
 #include <linux/msm-bus-board.h>
 #include <linux/kref.h>
+#include <linux/sizes.h>
 #include <media/v4l2-dev.h>
 #include <media/v4l2-device.h>
 #include <media/v4l2-ioctl.h>
@@ -414,6 +415,49 @@ bool msm_smem_compare_buffers(int fd, void *dma_buf);
 struct msm_smem *msm_smem_user_to_kernel(struct msm_vidc_inst *inst,
 		int fd, u32 offset,
 		u32 size, enum hal_buffer buffer_type);
+
+/*
+ * VENUS_BUFFER_SIZE() of msm-3.18, for the formats that msm-4.19 counts in
+ * another way. The gralloc and OMX libraries of the msm-3.18 vendor partition
+ * allocate this size. The msm-4.19 macro asks for more in NV12_UBWC, and vb2
+ * then refuses every capture buffer of the decoder with -EINVAL.
+ */
+static inline u32 msm_vidc_buffer_size(u32 color_fmt, u32 width, u32 height)
+{
+	const u32 extra_size = VENUS_EXTRADATA_SIZE(width, height);
+	u32 y_stride, uv_stride, y_sclines, uv_sclines, size;
+
+	if (!width || !height)
+		return 0;
+
+	y_stride = VENUS_Y_STRIDE(color_fmt, width);
+	uv_stride = VENUS_UV_STRIDE(color_fmt, width);
+	y_sclines = VENUS_Y_SCANLINES(color_fmt, height);
+	uv_sclines = VENUS_UV_SCANLINES(color_fmt, height);
+
+	switch (color_fmt) {
+	case COLOR_FMT_NV12:
+	case COLOR_FMT_NV21:
+		size = y_stride * y_sclines + uv_stride * uv_sclines + SZ_4K +
+			max(extra_size, 8 * y_stride);
+		break;
+	case COLOR_FMT_NV12_UBWC:
+		size = ALIGN(y_stride * y_sclines, SZ_4K) +
+			ALIGN(uv_stride * uv_sclines, SZ_4K) +
+			ALIGN(VENUS_Y_META_STRIDE(color_fmt, width) *
+			      VENUS_Y_META_SCANLINES(color_fmt, height),
+			      SZ_4K) +
+			ALIGN(VENUS_UV_META_STRIDE(color_fmt, width) *
+			      VENUS_UV_META_SCANLINES(color_fmt, height),
+			      SZ_4K) +
+			max(extra_size + SZ_8K, 48 * y_stride);
+		break;
+	default:
+		return VENUS_BUFFER_SIZE(color_fmt, width, height);
+	}
+
+	return ALIGN(size, SZ_4K);
+}
 
 /* XXX: normally should be in msm_vidc.h, but that's meant for public APIs,
  * whereas this is private
