@@ -285,6 +285,15 @@ static int camera_v4l2_dqbuf(struct file *filep, void *fh,
 	mutex_lock(&sp->lock);
 	ret = vb2_dqbuf(&sp->vb2_q, pb, filep->f_flags & O_NONBLOCK);
 	mutex_unlock(&sp->lock);
+	/*
+	 * msm_vb2_buf_done() keeps the ISP output format of the frame in
+	 * timecode.type, because vb2_v4l2_buffer has no reserved field and
+	 * videobuf2 always returns 0 in it. The 3.18 camera HAL reads the
+	 * format from reserved: NV14 or NV41 there means that the chroma
+	 * plane was downsampled (CDS) and must be upsampled by the CPP.
+	 */
+	if (!ret)
+		pb->reserved = pb->timecode.type;
 	return ret;
 }
 
