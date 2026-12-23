@@ -1726,6 +1726,19 @@ static int smbchg_set_high_usb_chg_current(struct smbchg_chip *chip,
 	return rc;
 }
 
+/*
+ * What a Type-C source advertises on its CC pins, within what this tablet may
+ * draw. 0 for a source that only gives the default USB current.
+ */
+static int smbchg_get_typec_source_ma(struct smbchg_chip *chip)
+{
+	if (chip->typec_current_ma <= CURRENT_900_MA)
+		return 0;
+	if (chip->fast_charge)
+		return chip->typec_current_ma;
+	return min(chip->typec_current_ma, smbchg_default_dcp_icl_ma);
+}
+
 /* if APSD results are used
  *	if SDP is detected it will look at 500mA setting
  *		if set it will draw 500mA
@@ -1837,6 +1850,20 @@ static int smbchg_set_usb_current_max(struct smbchg_chip *chip,
 				goto out;
 			}
 			chip->usb_max_current_ma = 900;
+		}
+		/* Type-C source without BC 1.2: ignore the SDP detection */
+		if (current_ma > CURRENT_900_MA) {
+			rc = smbchg_masked_write(chip,
+					chip->usb_chgpth_base + CMD_IL,
+					ICL_OVERRIDE_BIT, ICL_OVERRIDE_BIT);
+			if (rc < 0) {
+				pr_err("Couldn't set override rc = %d\n", rc);
+				goto out;
+			}
+			rc = smbchg_set_high_usb_chg_current(chip, current_ma);
+			if (rc < 0)
+				pr_err("Couldn't set %dmA rc = %d\n",
+						current_ma, rc);
 		}
 		break;
 	case POWER_SUPPLY_TYPE_USB_CDP:
@@ -4314,7 +4341,8 @@ static int smbchg_change_usb_supply_type(struct smbchg_chip *chip,
 			(type != POWER_SUPPLY_TYPE_USB))
 		current_limit_ma = chip->typec_current_ma;
 	else if (type == POWER_SUPPLY_TYPE_USB)
-		current_limit_ma = DEFAULT_SDP_MA;
+		current_limit_ma = smbchg_get_typec_source_ma(chip) ?:
+					DEFAULT_SDP_MA;
 	else if (type == POWER_SUPPLY_TYPE_USB_CDP)
 		current_limit_ma = DEFAULT_CDP_MA;
 	else if (type == POWER_SUPPLY_TYPE_USB_HVDCP)
@@ -5808,7 +5836,8 @@ static int smbchg_set_sdp_current(struct smbchg_chip *chip, int current_ma)
 		/* Override if type-c charger used */
 		if (chip->typec_current_ma > 500 &&
 				current_ma < chip->typec_current_ma) {
-			current_ma = chip->typec_current_ma;
+			current_ma = smbchg_get_typec_source_ma(chip) ?:
+						chip->typec_current_ma;
 		}
 		pr_smb(PR_MISC, "from USB current_ma = %d\n", current_ma);
 		vote(chip->usb_icl_votable, PSY_ICL_VOTER, true, current_ma);
