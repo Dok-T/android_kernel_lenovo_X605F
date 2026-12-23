@@ -76,8 +76,6 @@ const DECLARE_TLV_DB_LINEAR(msm_compr_vol_gain, 0,
 
 #define MAX_NUMBER_OF_STREAMS 2
 
-#define SND_DEC_DDP_MAX_PARAMS 18
-
 #ifndef COMPRESSED_PERF_MODE_FLAG
 #define COMPRESSED_PERF_MODE_FLAG 0
 #endif
@@ -205,12 +203,6 @@ struct msm_compr_audio_effects {
 	struct soft_volume_params volume;
 	struct query_audio_effect query;
 };
-
-struct snd_dec_ddp {
-	__u32 params_length;
-	__u32 params_id[SND_DEC_DDP_MAX_PARAMS];
-	__u32 params_value[SND_DEC_DDP_MAX_PARAMS];
-} __attribute__((packed, aligned(4)));
 
 struct msm_compr_dec_params {
 	struct snd_dec_ddp ddp_params;
