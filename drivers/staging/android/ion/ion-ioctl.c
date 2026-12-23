@@ -9,6 +9,7 @@
 #include <linux/file.h>
 #include <linux/fs.h>
 #include <linux/uaccess.h>
+#include <asm/cacheflush.h>
 
 #include "ion.h"
 #include "ion_system_secure_heap.h"
@@ -59,9 +60,17 @@ int ion_flush_buffer_fd(int fd, enum dma_data_direction dir)
 		dma_sync_sg_for_cpu(dev, buffer->sg_table->sgl,
 				    buffer->sg_table->nents, dir);
 	else
-		dma_sync_sg_for_device(dev, buffer->sg_table->sgl,
-				       buffer->sg_table->nents,
-				       DMA_BIDIRECTIONAL);
+		/*
+		 * ION_IOC_CLEAN_INV_CACHES: clean and invalidate, as msm-3.18
+		 * does. dma_sync_sg_for_device(DMA_BIDIRECTIONAL) only cleans,
+		 * and then the CPU reads stale lines after the device wrote.
+		 */
+		for_each_sg(buffer->sg_table->sgl, sg,
+			    buffer->sg_table->nents, i) {
+			void *vaddr = page_address(sg_page(sg)) + sg->offset;
+
+			dmac_flush_range(vaddr, vaddr + sg->length);
+		}
 	mutex_unlock(&buffer->lock);
 
 	dma_buf_put(dmabuf);
