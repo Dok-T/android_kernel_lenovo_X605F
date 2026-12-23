@@ -280,9 +280,13 @@
 };
 
 /*
- * Green LED on MPP2 of the PMI8950, blue LED on MPP2 of the PM8953. Lenovo
- * dims them with a PWM and a sink current of 20 mA; here the brightness is
- * the sink current, up to the same 20 mA.
+ * Green LED on MPP2 of the PMI8950, blue LED on MPP2 of the PM8953. As in the
+ * Lenovo kernel, the MPP sinks 20 mA while the second test line of its PMIC is
+ * high, and the PWM of the PMIC drives this line.
+ *
+ * With this period, the PWM takes the 32 kHz clock: 512 Hz and 64 levels. This
+ * clock also runs in suspend, and the LED does not keep the 19.2 MHz one on.
+ * A brightness under 4 of 255 would be level 0.
  */
 #define X605F_LED_MPP \
 	linux,default-trigger = "none"; \
@@ -290,8 +294,10 @@
 	qcom,max-current = <20>; \
 	qcom,current-setting = <20>; \
 	qcom,id = <6>; \
-	qcom,mode = "manual"; \
-	qcom,source-sel = <1>; \
+	qcom,mode = "pwm"; \
+	qcom,pwm-us = <1953>; \
+	qcom,min-brightness = <4>; \
+	qcom,source-sel = <0x0a>; \
 	qcom,mode-ctrl = <0x60>
 
 &spmi_bus {
@@ -305,6 +311,7 @@
 			qcom,led_mpp_2 {
 				label = "mpp";
 				linux,name = "green";
+				pwms = <&pmi8950_pwm 0 0>;
 				X605F_LED_MPP;
 			};
 		};
@@ -318,10 +325,23 @@
 			qcom,led_mpp_2 {
 				label = "mpp";
 				linux,name = "blue";
+				pwms = <&pm8953_pwm 0 0>;
 				X605F_LED_MPP;
 			};
 		};
 	};
+};
+
+&pm8953_pwm {
+	status = "okay";
+	/* Line 2, source 2 */
+	qcom,dtest = <2 2>;
+};
+
+&pmi8950_pwm {
+	status = "okay";
+	/* Line 2, source 2 */
+	qcom,dtest = <2 2>;
 };
 
 /*

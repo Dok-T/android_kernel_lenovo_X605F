@@ -861,7 +861,7 @@ static int qpnp_mpp_set(struct qpnp_led_data *led)
 		led->mpp_cfg->enable = true;
 
 		if (led->cdev.brightness < led->mpp_cfg->min_brightness) {
-			dev_warn(&led->pdev->dev, "brightness is less than supported, set to minimum supported\n");
+			dev_dbg(&led->pdev->dev, "brightness is less than supported, set to minimum supported\n");
 			led->cdev.brightness = led->mpp_cfg->min_brightness;
 		}
 
@@ -875,7 +875,11 @@ static int qpnp_mpp_set(struct qpnp_led_data *led)
 		}
 		if (led->mpp_cfg->pwm_mode == PWM_MODE) {
 			/*config pwm for brightness scaling*/
-			rc = pwm_change_mode(led->mpp_cfg->pwm_cfg->pwm_dev,
+			rc = 0;
+			/* pwm-qti-lpg starts in this mode, without this call */
+			if (IS_ENABLED(CONFIG_PWM_QPNP))
+				rc = pwm_change_mode(
+					led->mpp_cfg->pwm_cfg->pwm_dev,
 					PM_PWM_MODE_PWM);
 			if (rc < 0) {
 				dev_err(&led->pdev->dev,
@@ -2726,6 +2730,17 @@ static DEVICE_ATTR(lut_flags, 0664, NULL, lut_flags_store);
 static DEVICE_ATTR(duty_pcts, 0664, NULL, duty_pcts_store);
 static DEVICE_ATTR(blink, 0664, NULL, blink_store);
 
+/* Tells Android that every brightness gives its own light */
+static ssize_t dim_levels_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", led_cdev->max_brightness);
+}
+
+static DEVICE_ATTR_RO(dim_levels);
+
 static struct attribute *led_attrs[] = {
 	&dev_attr_led_mode.attr,
 	&dev_attr_strobe.attr,
@@ -2738,6 +2753,7 @@ static const struct attribute_group led_attr_group = {
 
 static struct attribute *pwm_attrs[] = {
 	&dev_attr_pwm_us.attr,
+	&dev_attr_dim_levels.attr,
 	NULL
 };
 

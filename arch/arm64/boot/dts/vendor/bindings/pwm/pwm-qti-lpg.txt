@@ -34,6 +34,13 @@ device module in Qualcomm Technologies, Inc. PMIC chips.
 	Value type: <u32>
 	Definition: The number of the consecutive LPG/PWM channels in the chip.
 
+- qcom,dtest:
+	Usage: optional
+	Value type: <prop-encoded-array>
+	Definition: Two cells for each channel: the test line of the PMIC that
+		      the channel drives, from 1 to 4 or 0 for none, and the
+		      value for this line. A MPP can take the line as its source.
+
 - nvmem-names:
 	Usage: optional
 	Value type: <string>

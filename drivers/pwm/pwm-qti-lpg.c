@@ -43,6 +43,8 @@
 #define REG_LPG_PAUSE_LO_MULTIPLIER	0x54
 #define REG_LPG_HI_INDEX		0x56
 #define REG_LPG_LO_INDEX		0x57
+#define REG_LPG_SEC_ACCESS		0xd0
+#define REG_LPG_DTEST(line)		(0xe2 + (line) - 1)
 
 /* REG_LPG_PATTERN_CONFIG */
 #define LPG_PATTERN_EN_PAUSE_LO		BIT(0)
@@ -52,11 +54,13 @@
 #define LPG_PATTERN_RAMP_LO_TO_HI	BIT(4)
 
 /* REG_LPG_PERPH_SUBTYPE */
+#define SUBTYPE_LPG			0x02
 #define SUBTYPE_PWM			0x0b
 #define SUBTYPE_LPG_LITE		0x11
 
 /* REG_LPG_PWM_SIZE_CLK */
 #define LPG_PWM_SIZE_LPG_MASK		BIT(4)
+#define LPG_PWM_SIZE_OLD_LPG_MASK	GENMASK(5, 4)
 #define LPG_PWM_SIZE_PWM_MASK		BIT(2)
 #define LPG_PWM_SIZE_LPG_SHIFT		4
 #define LPG_PWM_SIZE_PWM_SHIFT		2
@@ -79,10 +83,18 @@
 /* REG_LPG_ENABLE_CONTROL */
 #define LPG_EN_LPG_OUT_BIT		BIT(7)
 #define LPG_EN_LPG_OUT_SHIFT		7
+#define LPG_EN_PWM_LO_OUT_MASK		GENMASK(6, 5)
 #define LPG_PWM_SRC_SELECT_MASK		BIT(2)
 #define LPG_PWM_SRC_SELECT_SHIFT	2
 #define LPG_EN_RAMP_GEN_MASK		BIT(1)
 #define LPG_EN_RAMP_GEN_SHIFT		1
+
+/* REG_LPG_SEC_ACCESS */
+#define LPG_SEC_ACCESS_UNLOCK		0xa5
+
+/* REG_LPG_DTEST */
+#define LPG_DTEST_LINE_MAX		4
+#define LPG_DTEST_VALUE_MASK		GENMASK(2, 0)
 
 /* REG_LPG_PWM_SYNC */
 #define LPG_PWM_VALUE_SYNC		BIT(0)
@@ -176,6 +188,7 @@ struct qpnp_lpg_channel {
 	u32				reg_base;
 	u32				max_pattern_length;
 	u32				lpg_sdam_base;
+	u32				dtest_line;
 	u8				src_sel;
 	u8				subtype;
 	bool				lut_written;
@@ -432,6 +445,12 @@ static int qpnp_lpg_set_pwm_config(struct qpnp_lpg_channel *lpg)
 	}
 
 	val = pwm_size_idx << shift | pwm_clk_idx;
+	/* The first LPGs have a field of 2 bits: 0 is 6 bits, 3 is 9 bits */
+	if (lpg->subtype == SUBTYPE_LPG) {
+		mask = LPG_PWM_SIZE_OLD_LPG_MASK;
+		if (pwm_size_idx)
+			val |= LPG_PWM_SIZE_OLD_LPG_MASK;
+	}
 	mask |= LPG_PWM_CLK_FREQ_SEL_MASK;
 	rc = qpnp_lpg_masked_write(lpg, REG_LPG_PWM_SIZE_CLK, mask, val);
 	if (rc < 0) {
@@ -951,6 +970,13 @@ static int qpnp_lpg_pwm_src_enable(struct qpnp_lpg_channel *lpg, bool en)
 	if (en)
 		val |= 1 << LPG_EN_LPG_OUT_SHIFT;
 
+	/* The first LPGs also have a bit for each side of the output */
+	if (lpg->subtype == SUBTYPE_LPG) {
+		mask |= LPG_EN_PWM_LO_OUT_MASK;
+		if (en)
+			val |= LPG_EN_PWM_LO_OUT_MASK;
+	}
+
 	rc = qpnp_lpg_masked_write(lpg, REG_LPG_ENABLE_CONTROL, mask, val);
 	if (rc < 0) {
 		dev_err(chip->dev, "Write LPG_ENABLE_CONTROL failed, rc=%d\n",
@@ -1199,9 +1225,15 @@ static int qpnp_lpg_pwm_enable(struct pwm_chip *pwm_chip,
 	}
 
 	rc = qpnp_lpg_pwm_src_enable(lpg, true);
-	if (rc < 0)
+	if (rc < 0) {
 		dev_err(pwm_chip->dev, "Enable PWM output failed for channel %d, rc=%d\n",
 						lpg->lpg_idx, rc);
+		return rc;
+	}
+
+	/* The PWMs of the PM8953 and PMI8950 want the value again once enabled */
+	if (lpg->dtest_line && lpg->src_sel == PWM_VALUE)
+		rc = qpnp_lpg_set_pwm_config(lpg);
 
 	return rc;
 }
@@ -1361,6 +1393,48 @@ static int qpnp_get_lpg_channels(struct qpnp_lpg_chip *chip, u32 *base)
 	return 0;
 }
 
+/*
+ * A PWM without an output of its own can drive one of the four test lines of
+ * the PMIC, which an MPP can take as its source.
+ */
+static int qpnp_lpg_dtest_init(struct qpnp_lpg_channel *lpg)
+{
+	struct qpnp_lpg_chip *chip = lpg->chip;
+	u32 value;
+	int rc;
+
+	if (!of_find_property(chip->dev->of_node, "qcom,dtest", NULL))
+		return 0;
+
+	rc = of_property_read_u32_index(chip->dev->of_node, "qcom,dtest",
+			lpg->lpg_idx * 2, &lpg->dtest_line);
+	if (!rc)
+		rc = of_property_read_u32_index(chip->dev->of_node,
+				"qcom,dtest", lpg->lpg_idx * 2 + 1, &value);
+	if (rc < 0 || lpg->dtest_line > LPG_DTEST_LINE_MAX ||
+			value > LPG_DTEST_VALUE_MASK) {
+		dev_err(chip->dev, "Wrong qcom,dtest for channel %d\n",
+				lpg->lpg_idx);
+		return rc < 0 ? rc : -EINVAL;
+	}
+
+	if (!lpg->dtest_line)
+		return 0;
+
+	/* The unlock only holds for the next write to this block */
+	mutex_lock(&chip->bus_lock);
+	rc = regmap_write(chip->regmap, lpg->reg_base + REG_LPG_SEC_ACCESS,
+			LPG_SEC_ACCESS_UNLOCK);
+	if (!rc)
+		rc = regmap_write(chip->regmap, lpg->reg_base +
+				REG_LPG_DTEST(lpg->dtest_line), value);
+	mutex_unlock(&chip->bus_lock);
+	if (rc < 0)
+		dev_err(chip->dev, "Write LPG_DTEST failed, rc=%d\n", rc);
+
+	return rc;
+}
+
 static int qpnp_lpg_parse_dt(struct qpnp_lpg_chip *chip)
 {
 	struct device_node *child;
@@ -1390,6 +1464,10 @@ static int qpnp_lpg_parse_dt(struct qpnp_lpg_chip *chip)
 			dev_err(chip->dev, "Read subtype failed, rc=%d\n", rc);
 			return rc;
 		}
+
+		rc = qpnp_lpg_dtest_init(&chip->lpgs[i]);
+		if (rc < 0)
+			return rc;
 	}
 
 	chip->lut = devm_kmalloc(chip->dev, sizeof(*chip->lut), GFP_KERNEL);
