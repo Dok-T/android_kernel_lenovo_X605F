@@ -133,6 +133,10 @@
 	 * own tuning (CONFIG_MMC_SDHCI_MSM_BH201). For 3.3 V high speed (50 MHz) only, add no-1-8-v here.
 	 */
 	lenovo,sd-bridge-power-gpio = <&tlmm 141 0>;
+	/* As msm8953-mtp.dtsi, with the trigger that the GIC driver asks for */
+	interrupt-map = <0 &intc 0 125 IRQ_TYPE_LEVEL_HIGH
+		1 &intc 0 221 IRQ_TYPE_LEVEL_HIGH
+		2 &tlmm 133 0>;
 };
 
 /*
@@ -398,4 +402,15 @@
  */
 &qcom_seecom {
 	/delete-property/ qcom,commonlib64-loaded-by-uefi;
+};
+
+/* sda450.dtsi: no modem, Lenovo leaves the IPA off */
+&soc {
+	qcom,rmnet-ipa {
+		status = "disabled";
+	};
+};
+
+&ipa_hw {
+	status = "disabled";
 };

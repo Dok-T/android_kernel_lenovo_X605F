@@ -76,3 +76,21 @@
 		"WSA_SPK OUT", "VDD_WSA_SWITCH",
 		"SpkrMono WSA_IN", "WSA_SPK OUT";
 };
+
+/*
+ * The MTP speaker amplifier is not fitted: the Lenovo kernel gets no answer
+ * from it either ("failed to ping wsa"). The speakers use the external
+ * amplifiers above, so do not make the sound card wait for it.
+ */
+&wsa881x_i2c_f {
+	status = "disabled";
+};
+
+&wsa881x_i2c_45 {
+	status = "disabled";
+};
+
+&int_codec {
+	/delete-property/ asoc-wsa-codec-names;
+	/delete-property/ asoc-wsa-codec-prefixes;
+};
