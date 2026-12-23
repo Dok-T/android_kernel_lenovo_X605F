@@ -1303,13 +1303,31 @@ static int fb_notifier_callback(struct notifier_block *self,
     struct fts_ts_data *fts_data =
         container_of(self, struct fts_ts_data, fb_notif);
 
-    if (evdata && evdata->data && event == FB_EVENT_BLANK &&
-        fts_data && fts_data->client) {
-        blank = evdata->data;
+    if (!evdata || !evdata->data || !fts_data || !fts_data->client)
+        return 0;
+
+    blank = evdata->data;
+    switch (event) {
+    case FB_EARLY_EVENT_BLANK:
+        /*
+         * The panel and the touch controller are one chip: stop the
+         * interrupt and send the sleep command while it has power. The
+         * gesture mode keeps the power and is set once the panel is off.
+         */
+        if (*blank == FB_BLANK_POWERDOWN && !fts_ft8201_gesture_keeps_power())
+            fts_ts_suspend(&fts_data->client->dev);
+        break;
+    case FB_R_EARLY_EVENT_BLANK:
+        /* The panel stays on */
+        if (*blank == FB_BLANK_POWERDOWN)
+            fts_ts_resume(&fts_data->client->dev);
+        break;
+    case FB_EVENT_BLANK:
         if (*blank == FB_BLANK_UNBLANK)
             fts_ts_resume(&fts_data->client->dev);
-        else if (*blank == FB_BLANK_POWERDOWN)
+        else if (*blank == FB_BLANK_POWERDOWN && !fts_data->suspended)
             fts_ts_suspend(&fts_data->client->dev);
+        break;
     }
 
     return 0;
