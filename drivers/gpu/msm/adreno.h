@@ -480,6 +480,8 @@ enum gpu_coresight_sources {
  * @gpuhtw_llc_slice: GPU pagetables system cache slice descriptor
  * @gpuhtw_llc_slice_enable: To enable the GPUHTW system cache slice or not
  * @zap_loaded: Used to track if zap was successfully loaded or not
+ * @rptr_hw_shadow: The microcode can't write to privileged memory from
+ *                  CP_WHERE_AM_I, so the CP hardware updates the RPTR shadow
  * @soc_hw_rev: Indicate which SOC hardware revision to use
  */
 struct adreno_device {
@@ -562,6 +564,7 @@ struct adreno_device {
 	void *gpuhtw_llc_slice;
 	bool gpuhtw_llc_slice_enable;
 	unsigned int zap_loaded;
+	bool rptr_hw_shadow;
 	unsigned int soc_hw_rev;
 	/*
 	 * @perfcounter: Flag to clear perfcounters across contexts and

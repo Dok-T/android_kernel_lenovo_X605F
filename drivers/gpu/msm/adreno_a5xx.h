@@ -134,8 +134,22 @@ void a5xx_crashdump_init(struct adreno_device *adreno_dev);
 
 void a5xx_hwcg_set(struct adreno_device *adreno_dev, bool on);
 
-#define A5XX_CP_RB_CNTL_DEFAULT ((1 << 27) | ((ilog2(4) << 8) & 0x1F00) | \
+/* Don't let the CP hardware update the RPTR shadow */
+#define A5XX_CP_RB_CNTL_NO_UPDATE (1 << 27)
+
+#define A5XX_CP_RB_CNTL_DEFAULT (A5XX_CP_RB_CNTL_NO_UPDATE | \
+		((ilog2(4) << 8) & 0x1F00) | \
 		(ilog2(KGSL_RB_DWORDS >> 1) & 0x3F))
+
+/* Return the CP_RB_CNTL value for the microcode that is loaded */
+static inline u32 a5xx_cp_rb_cntl(struct adreno_device *adreno_dev)
+{
+	if (adreno_dev->rptr_hw_shadow)
+		return A5XX_CP_RB_CNTL_DEFAULT & ~A5XX_CP_RB_CNTL_NO_UPDATE;
+
+	return A5XX_CP_RB_CNTL_DEFAULT;
+}
+
 /* GPMU interrupt multiplexor */
 #define FW_INTR_INFO			(0)
 #define LLM_ACK_ERR_INTR		(1)

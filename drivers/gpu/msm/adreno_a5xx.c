@@ -2012,11 +2012,12 @@ static int a5xx_rb_start(struct adreno_device *adreno_dev)
 	 * The size of the ringbuffer in the hardware is the log2
 	 * representation of the size in quadwords (sizedwords / 2).
 	 * Also disable the host RPTR shadow register as it might be unreliable
-	 * in certain circumstances.
+	 * in certain circumstances, unless the microcode is too old to update
+	 * the shadow itself.
 	 */
 
 	adreno_writereg(adreno_dev, ADRENO_REG_CP_RB_CNTL,
-		A5XX_CP_RB_CNTL_DEFAULT);
+		a5xx_cp_rb_cntl(adreno_dev));
 
 	adreno_writereg64(adreno_dev, ADRENO_REG_CP_RB_BASE,
 			ADRENO_REG_CP_RB_BASE_HI, rb->buffer_desc.gpuaddr);
@@ -2077,6 +2078,43 @@ done:
 }
 
 /*
+ * a5xx_check_whereami() - Find out who has to update the RPTR shadow
+ * @adreno_dev: Pointer to adreno device
+ *
+ * The RPTR shadow is in privileged memory, and the ringbuffer isn't privileged.
+ * Only patched microcode lets CP_WHERE_AM_I write there. Older microcode
+ * takes a permission fault instead, the shadow never moves, and the GPU looks
+ * hung right after CP_ME_INIT. For that microcode let the CP hardware update
+ * the shadow, which needs an unprivileged mapping.
+ *
+ * This runs before the first MMU start, when the global buffers get mapped.
+ */
+static void a5xx_check_whereami(struct adreno_device *adreno_dev)
+{
+	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
+	struct adreno_firmware *pfp_fw = ADRENO_FW(adreno_dev, ADRENO_FW_PFP);
+	const u32 *ucode = pfp_fw->memdesc.hostptr;
+
+	/*
+	 * 0xa in the lowest nibble of the version marks a patched microcode.
+	 * The patch level is then in the lowest nibble of the third dword.
+	 */
+	if (pfp_fw->size > 2 && (ucode[0] & 0xf) == 0xa &&
+			(ucode[2] & 0xf) >= 1)
+		return;
+
+	if (WARN_ON(device->mmu.globalpt_mapped))
+		return;
+
+	adreno_dev->rptr_hw_shadow = true;
+	device->scratch.priv &= ~KGSL_MEMDESC_PRIVILEGED;
+
+	dev_info(device->dev,
+		"PFP microcode %06x has no privileged CP_WHERE_AM_I, using the hardware RPTR shadow\n",
+		pfp_fw->version);
+}
+
+/*
  * a5xx_microcode_read() - Read microcode
  * @adreno_dev: Pointer to adreno device
  */
@@ -2099,6 +2137,8 @@ static int a5xx_microcode_read(struct adreno_device *adreno_dev)
 				 a5xx_core->pfpfw_name, pfp_fw);
 		if (ret)
 			return ret;
+
+		a5xx_check_whereami(adreno_dev);
 	}
 
 	ret = _load_gpmu_firmware(adreno_dev);

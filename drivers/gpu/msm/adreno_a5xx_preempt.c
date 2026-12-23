@@ -486,6 +486,8 @@ void a5xx_preemption_start(struct adreno_device *adreno_dev)
 		 * so no need to check sharedmem_writel return value
 		 */
 		kgsl_sharedmem_writel(device, &rb->preemption_desc,
+			PREEMPT_RECORD(cntl), a5xx_cp_rb_cntl(adreno_dev));
+		kgsl_sharedmem_writel(device, &rb->preemption_desc,
 			PREEMPT_RECORD(rptr), 0);
 		kgsl_sharedmem_writel(device, &rb->preemption_desc,
 			PREEMPT_RECORD(wptr), 0);
