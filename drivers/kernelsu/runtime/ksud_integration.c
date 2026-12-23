@@ -376,7 +376,13 @@ int ksu_handle_execveat_ksud(int *fd, struct filename **filename_ptr,
 	if (unlikely(first_zygote && !memcmp(filename->name, app_process,
 			     sizeof(app_process) - 1) && argv)) {
 		char buf[16];
-		if (check_argv(*argv, 1, "-Xzygote", buf, sizeof(buf))) {
+		/*
+		 * zygote and zygote_secondary start together. Queuing the static
+		 * callback twice links it to itself: init then loops for ever in
+		 * task_work_run().
+		 */
+		if (check_argv(*argv, 1, "-Xzygote", buf, sizeof(buf)) &&
+		    xchg(&first_zygote, false)) {
 			pr_info("exec zygote, /data prepared, second_stage: %d\n",
 				init_second_stage_executed);
 			rcu_read_lock();
@@ -385,7 +391,6 @@ int ksu_handle_execveat_ksud(int *fd, struct filename **filename_ptr,
 			if (init_task)
 				task_work_add(init_task, &on_post_fs_data_cb, TWA_RESUME);
 			rcu_read_unlock();
-			first_zygote = false;
 			stop_execve_hook();
 		}
 	}
