@@ -3,6 +3,9 @@
  * camera flash of msm8953-pmi8950.dtsi): rear Hi-556 or GC5025 on CCI0, front SP2509 on CCI1.
  * The Qualcomm MTP camera nodes are replaced by the Lenovo ones.
  *
+ * Lenovo left the flash LEDs of the PMI8950 on the rear camera, but nothing is wired to them. The flash is here the
+ * notification LED, all colors at full brightness, for the front camera (drivers/leds/leds-x605f-flash.c).
+ *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 and
  * only version 2 as published by the Free Software Foundation.
@@ -13,9 +16,29 @@
 		cell-index = <0>;
 		compatible = "qcom,camera-flash";
 		qcom,flash-type = <1>;
-		qcom,flash-source = <&pmi8950_flash0>;
-		qcom,torch-source = <&pmi8950_torch0>;
-		qcom,switch-source = <&pmi8950_switch>;
+		qcom,flash-source = <&x605f_front_flash>;
+		qcom,torch-source = <&x605f_front_torch>;
+		/delete-property/ qcom,switch-source;
+	};
+
+	x605f-front-flash {
+		compatible = "lenovo,x605f-front-flash";
+
+		/* The camera counts in mA: here, any value but 0 is on */
+		x605f_front_flash: flash {
+			label = "front-flash";
+			qcom,default-led-trigger = "front_flash_trigger";
+			qcom,current = <255>;
+			qcom,max-current = <255>;
+			qcom,duration = <1280>;
+		};
+
+		x605f_front_torch: torch {
+			label = "front-torch";
+			qcom,default-led-trigger = "front_torch_trigger";
+			qcom,current = <255>;
+			qcom,max-current = <255>;
+		};
 	};
 };
 
@@ -134,7 +157,6 @@
 		qcom,csiphy-sd-index = <0>;
 		qcom,csid-sd-index = <0>;
 		qcom,mount-angle = <90>;
-		qcom,led-flash-src = <&led_flash0>;
 		qcom,eeprom-src = <&eeprom0>;
 		qcom,actuator-src = <&actuator0>;
 		cam_vio-supply = <&pm8953_l6>;
@@ -241,6 +263,7 @@
 		qcom,csiphy-sd-index = <2>;
 		qcom,csid-sd-index = <2>;
 		qcom,mount-angle = <270>;
+		qcom,led-flash-src = <&led_flash0>;
 		qcom,eeprom-src = <&eeprom2>;
 	//	qcom,actuator-src = <&actuator1>;
 		cam_vdig-supply = <&pm8953_l23>;

@@ -825,6 +825,15 @@ config LEDS_QPNP_VIBRATOR
 	  manually or by the DTEST lines.It uses the android timed-output
 	  framework.
 
+config LEDS_X605F_FLASH
+	bool "Front camera flash of the Lenovo TB-X605F"
+	depends on LEDS_CLASS=y && OF
+	select LEDS_TRIGGERS
+	help
+	  This option gives the front camera of the Lenovo TB-X605F a flash:
+	  the notification LED, with its three colors at full brightness. The
+	  camera flash driver drives it like the flash LED of a PMIC.
+
 comment "LED Triggers"
 source "drivers/leds/trigger/Kconfig"
 
