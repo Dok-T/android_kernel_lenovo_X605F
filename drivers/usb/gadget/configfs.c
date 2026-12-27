@@ -27,7 +27,8 @@ void acc_disconnect(void);
 
 static struct class *android_class;
 static struct device *android_device;
-static int index;
+/* Not 0: the android%d devices all have number 0:0 */
+static int index = 1;
 static int gadget_index;
 
 struct device *create_function_device(char *name)
@@ -1765,6 +1766,15 @@ static struct device_attribute *android_usb_attributes[] = {
 	NULL
 };
 
+/* device_destroy() finds a device by its number, here the first android%d */
+static void android_device_unregister(struct gadget_info *gi)
+{
+	if (android_device == gi->dev)
+		android_device = NULL;
+	device_unregister(gi->dev);
+	gi->dev = NULL;
+}
+
 static int android_device_create(struct gadget_info *gi)
 {
 	struct device_attribute **attrs;
@@ -1788,8 +1798,7 @@ static int android_device_create(struct gadget_info *gi)
 
 		err = device_create_file(gi->dev, attr);
 		if (err) {
-			device_destroy(gi->dev->class,
-				       gi->dev->devt);
+			android_device_unregister(gi);
 			return err;
 		}
 	}
@@ -1805,11 +1814,11 @@ static void android_device_destroy(struct gadget_info *gi)
 	if (!gi->dev)
 		return;
 
+	cancel_work_sync(&gi->work);
 	attrs = android_usb_attributes;
 	while ((attr = *attrs++))
 		device_remove_file(gi->dev, attr);
-	device_destroy(gi->dev->class, gi->dev->devt);
-	gi->dev = NULL;
+	android_device_unregister(gi);
 }
 #else
 static inline int android_device_create(struct gadget_info *gi)
@@ -1889,8 +1898,9 @@ static void gadgets_drop(struct config_group *group, struct config_item *item)
 	struct gadget_info *gi;
 
 	gi = container_of(to_config_group(item), struct gadget_info, group);
-	config_item_put(item);
+	/* The last reference frees gi */
 	android_device_destroy(gi);
+	config_item_put(item);
 }
 
 static struct configfs_group_operations gadgets_ops = {
