@@ -243,12 +243,6 @@ int fsg_lun_open(struct fsg_lun *curlun, const char *filename)
 	min_sectors = 1;
 	if (curlun->cdrom) {
 		min_sectors = 300;	/* Smallest track is 300 frames */
-		if (num_sectors >= 256*60*75) {
-			num_sectors = 256*60*75 - 1;
-			LINFO(curlun, "file too big: %s\n", filename);
-			LINFO(curlun, "using only first %d blocks\n",
-					(int) num_sectors);
-		}
 	}
 	if (num_sectors < min_sectors) {
 		LINFO(curlun, "file too small: %s\n", filename);
@@ -299,6 +293,8 @@ void store_cdrom_address(u8 *dest, int msf, u32 addr)
 		 * Sector size is already set to 2048 bytes.
 		 */
 		addr += 2*75;		/* Lead-in occupies 2 seconds */
+		/* A DVD image does not fit in this format: give its last address */
+		addr = min_t(u32, addr, 256*60*75 - 1);
 		dest[3] = addr % 75;	/* Frames */
 		addr /= 75;
 		dest[2] = addr % 60;	/* Seconds */
