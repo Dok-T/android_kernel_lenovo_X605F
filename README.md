@@ -24,7 +24,7 @@ dts="$boot/dts/vendor/qcom"
 cat "$boot/Image.gz" "$dts/sda450-x605f.dtb" "$dts/sdm450-x605l.dtb" | cmp - "$boot/Image.gz-dtb"
 ```
 
-The standard image goes up to 1804.8 MHz (CPU) and 600 MHz (GPU). Two other zips only change the device tree. Their higher CPU clock has no real effect: see [clock variants](docs/build.md#clock-variants).
+The standard image goes up to 1804.8 MHz (CPU) and 600 MHz (GPU). Two other zips have a GPU overclock and a faster charge: see [clock variants](docs/build.md#clock-variants).
 
 ## Limits
 

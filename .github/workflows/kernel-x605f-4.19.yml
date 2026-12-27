@@ -2,7 +2,7 @@ name: X605F kernel 4.19
 # Lenovo TB-X605F port of the 4.19 MSM8953 tree: vendor/x605f_defconfig plus the peripherals fragment,
 # Image.gz-dtb with the DTBs of the Wi-Fi TB-X605F (SDA450) and of the 4G TB-X605L (SDM450), LK picks one. As the LibreHU kernels: every push builds (documentation alone does not),
 # and a build of the 4.19 branch updates the latest-4.19 prerelease. It has three TWRP zips that replace the kernel in
-# the boot partition, for the Lenovo ROM and for LineageOS: stock clocks, and two overclocks (same kernel, other DTB).
+# the boot partition, for the Lenovo ROM and for LineageOS: stock, and two with a GPU overclock and a faster charge (same kernel, other DTB).
 on:
   push:
     branches: ['4.19']
@@ -76,10 +76,10 @@ jobs:
           # Each clock variant has two DTBs: sda450-x605f*.dtb (Wi-Fi) and sdm450-x605l*.dtb (4G)
           d=out/arch/arm64/boot/dts/vendor/qcom
           mk -j"$(nproc)" dtbs
-          for v in -oc -oc2208; do mk "vendor/qcom/sda450-x605f$v.dtb" "vendor/qcom/sdm450-x605l$v.dtb"; done
-          for v in '' -oc -oc2208; do .github/scripts/check-dtbs.sh "$d/sda450-x605f$v.dtb" "$d/sdm450-x605l$v.dtb"; done
+          for v in -oc -oc700; do mk "vendor/qcom/sda450-x605f$v.dtb" "vendor/qcom/sdm450-x605l$v.dtb"; done
+          for v in '' -oc -oc700; do .github/scripts/check-dtbs.sh "$d/sda450-x605f$v.dtb" "$d/sdm450-x605l$v.dtb"; done
           ! cmp -s "$d/sda450-x605f.dtb" "$d/sda450-x605f-oc.dtb" || exit 1
-          ! cmp -s "$d/sda450-x605f-oc.dtb" "$d/sda450-x605f-oc2208.dtb" || exit 1
+          ! cmp -s "$d/sda450-x605f-oc.dtb" "$d/sda450-x605f-oc700.dtb" || exit 1
           charger=/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,qpnp-smbcharger
           fg=/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,fg
           cpu=/soc/qcom,cpu-clock-8953@b116000
@@ -103,10 +103,10 @@ jobs:
           mkdir -p dtb
           for b in sda450-x605f sdm450-x605l; do
             check_board "$d/$b.dtb" 1804800000 600000000 2400
-            check_board "$d/$b-oc.dtb" 2016000000 650000000 3000
-            check_board "$d/$b-oc2208.dtb" 2208000000 700000000 3000
+            check_board "$d/$b-oc.dtb" 1804800000 650000000 3000
+            check_board "$d/$b-oc700.dtb" 1804800000 700000000 3000
             cp "$d/$b.dtb" dtb/
-            mv "$d/$b-oc.dtb" "$d/$b-oc2208.dtb" dtb/
+            mv "$d/$b-oc.dtb" "$d/$b-oc700.dtb" dtb/
           done
           mk -j"$(nproc)" Image.gz-dtb modules
           test -s out/arch/arm64/boot/Image.gz-dtb
@@ -118,7 +118,7 @@ jobs:
           # The crash log is at 0x83300000, the device tree of LK at 0x83400000: the kernel with its BSS has to end below
           python3 -c 'import struct; t, z = struct.unpack_from("<QQ", open("out/arch/arm64/boot/Image", "rb").read(24), 8); print(f"kernel end {0x80000000 + t + z:#x}"); raise SystemExit(t + z > 0x3300000)'
           cp out/arch/arm64/boot/Image.gz-dtb dtb/sda450-x605f.dtb dtb/sdm450-x605l.dtb dist/
-          for v in -oc -oc2208; do
+          for v in -oc -oc700; do
             cat out/arch/arm64/boot/Image.gz "dtb/sda450-x605f$v.dtb" "dtb/sdm450-x605l$v.dtb" > "Image$v.gz-dtb"
           done
           cp out/.config dist/kernel.config
@@ -147,7 +147,7 @@ jobs:
           }
           kernel_zip dist/Image.gz-dtb ""
           kernel_zip Image-oc.gz-dtb -overclock
-          kernel_zip Image-oc2208.gz-dtb -overclock-2208
+          kernel_zip Image-oc700.gz-dtb -overclock-gpu700
           (cd dist && sha256sum -- * > SHA256SUMS)
       - uses: actions/upload-artifact@v6
         if: always()
@@ -176,19 +176,17 @@ jobs:
           {
             echo "Kernel 4.19 of the TB-X605F (Wi-Fi) and of the TB-X605L (4G), build $GITHUB_RUN_NUMBER (commit ${GITHUB_SHA::9}): $(git log -1 --pretty=%s)"
             echo
-            echo "Experimental port. On the tablet, an earlier build reached the charging screen and stopped on the Lenovo logo in a normal boot; this build has not been tested. Charging and thermal behavior are unvalidated. Stock Pie blobs were made for the 3.18 kernel: display, camera, audio or Wi-Fi may not work."
+            echo "Experimental port. Android 9 and 10 start on a TB-X605F with display, GPU, touch, Wi-Fi, Bluetooth, sound and cameras. This build itself has not been tried on the tablet. State of each part: [documentation](https://github.com/$GH_REPO/blob/$BRANCH/docs/README.md)."
             echo
             echo "**To install:** flash \`X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}.zip\` in TWRP, with an unlocked bootloader. It replaces the kernel of the installed ROM and saves the old boot image in \`X605F-boot\` (microSD or internal storage)."
             echo
-            echo "**Overclock:** \`X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock.zip\` is the same kernel with a CPU limit of 2016 MHz (stock 1804.8) and a GPU limit of 650 MHz (stock 600). The owner of the project reports that r33 runs on one tablet; another chip can behave differently."
+            echo "**GPU overclock:** \`X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock.zip\` asks for 650 MHz and \`X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock-gpu700.zip\` for 700 MHz (stock 600). The real speed has not been measured. A GPU that is not stable hangs or restarts the tablet: keep a backup. The CPU stays at 1804.8 MHz in every zip: the chip does not go faster."
             echo
-            echo "**Overclock 2208:** \`X605F-kernel-4.19-r${GITHUB_RUN_NUMBER}-${GITHUB_SHA::9}-overclock-2208.zip\` goes to 2208 MHz for the CPU and 700 MHz for the GPU. The chip has no factory voltage above 2016 MHz: the kernel calculates it, up to the limit of the platform (1.065 V). Never tried on a tablet: it can hang, restart, corrupt data or run hot. Keep a backup, and use it only if the first overclock is stable."
-            echo
-            echo "**Charge:** both overclock zips charge the battery at up to 3000 mA (Lenovo: 2400) and take 3 A at 5 V when the USB-C charger advertises it (else 2 A). Never tried on a tablet. The limit of the Lenovo battery is not published: it can run hotter and age faster. The other zip keeps the Lenovo limits."
+            echo "**Charge:** both overclock zips charge the battery at up to 3000 mA (Lenovo: 2400) and take 3 A at 5 V when the USB-C charger advertises it (else 2 A). The limit of the Lenovo battery is not published: it can run hotter and age faster. The other zip keeps the Lenovo limits."
             echo
             echo "**TB-X605L (4G):** its device tree is in the same files and the bootloader picks it. It follows the Lenovo one, but nobody has tried this kernel on a TB-X605L: keep a backup of the boot partition."
             echo
-            echo "**Known limits:** access to data encrypted by the Lenovo ROM (req-crypt) is new and has never run on a tablet. An error there can damage data: keep a backup on a PC, and refuse the reset if Android offers one. No Wi-Fi with a LineageOS build made for the 3.18 kernel: its wlan.ko does not load here."
+            echo "**Known limits:** access to data encrypted by the Lenovo ROM (req-crypt) is new and has never run on a tablet. An error there can damage data: keep a backup on a PC, and refuse the reset if Android offers one."
             echo
             echo "- \`Image.gz-dtb\`: kernel with the DTBs of the TB-X605F and of the TB-X605L (vendor/x605f_defconfig + x605f-peripherals.config)"
             echo "- \`sda450-x605f.dtb\`, \`sdm450-x605l.dtb\`, \`modules.tar.gz\`, \`kernel.config\`, \`build.log\`, \`release.txt\`, \`SHA256SUMS\`"

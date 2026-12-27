@@ -24,6 +24,7 @@ r45 | `9eb275fd32` | headphones, red LED levels, TB-X605L tree | **confirmed**: 
 r46 | `86da6d70b2` | green and blue LED levels | QEMU
 r47 | `3847773c5f` | front flash with the LED | installed; no light seen yet with the camera
 r48 | `a13b41915e` | USB host, USB gadget, webcam, large CD images, USB Wi-Fi drivers, KSM | see below
+r49 | number in the release | zips without the false CPU clocks: GPU 650 or 700 MHz and charge only | compiled
 
 r41 was stopped and replaced by r42.
 

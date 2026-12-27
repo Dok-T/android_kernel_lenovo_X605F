@@ -23,7 +23,7 @@ Internal Wi-Fi, Bluetooth, sound, headphones, FM radio | confirmed
 Cameras, video recording and playback | confirmed
 Three LED colours, red LED levels | confirmed
 MTP, ADB | confirmed
-CPU overclock | **no real gain**: the chip stays at 1804 MHz, measured. See [build.md](build.md#clock-variants)
+CPU overclock | not possible: the chip stays at 1804 MHz, measured. The zips only change the GPU and the charge. See [build.md](build.md#clock-variants)
 Charge with the Lenovo limits | confirmed for 5 V, 2 A from a USB-C charger. Quick Charge not measured
 Fixes of the stop on the logo and of the busy `/data` (r40) | tested in QEMU
 USB host | does not work up to r47. Fixed in r48, compiled only

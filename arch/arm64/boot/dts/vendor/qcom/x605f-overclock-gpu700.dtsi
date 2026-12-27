@@ -1,0 +1,31 @@
+/*
+ * Lenovo TB-X605F overclock of the GPU, second step: SDM632 clock table, 700 MHz on the same Turbo level as 650 MHz.
+ * The real speed of the GPU has not been measured. A GPU that is not stable at this frequency hangs or reboots.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ */
+
+#include "x605f-overclock.dtsi"
+
+&clock_gcc_gfx {
+	compatible = "qcom,gcc-gfx-sdm632";
+	qcom,gfxfreq-corner =
+		<         0   0 >,
+		< 133330000   1 >,  /* Min SVS   */
+		< 216000000   2 >,  /* Low SVS   */
+		< 320000000   3 >,  /* SVS       */
+		< 400000000   4 >,  /* SVS Plus  */
+		< 510000000   5 >,  /* NOM       */
+		< 560000000   6 >,  /* Nom Plus  */
+		< 700000000   7 >;  /* Turbo     */
+};
+
+&msm_gpu {
+	qcom,gpu-pwrlevels {
+		qcom,gpu-pwrlevel@0 {
+			qcom,gpu-freq = <700000000>;
+		};
+	};
+};

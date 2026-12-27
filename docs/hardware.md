@@ -8,7 +8,7 @@ file | content
 `x605f-lenovo.dtsi` | board: memory, display, touch, battery, charger, LED, SD card
 `x605f-peripherals.dtsi`, `x605f-camera.dtsi` | USB, audio, sensors, cameras
 `x605l-lenovo.dtsi` | mobile data of the 4G model
-`x605f-overclock.dtsi`, `x605f-overclock-2208.dtsi`, `x605f-fast-charge.dtsi` | variants
+`x605f-overclock.dtsi`, `x605f-overclock-gpu700.dtsi`, `x605f-fast-charge.dtsi` | variants
 `x605f-batterydata-*.dtsi` | the two Lenovo batteries
 
 ## Models and device trees

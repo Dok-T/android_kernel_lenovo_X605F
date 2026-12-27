@@ -34,22 +34,23 @@ the TWRP zip installs on a test boot image, with a TWRP-like shell in QEMU | the
 file | use
 ----:|:---
 `X605F-kernel-4.19-r<number>-<commit>.zip` | TWRP zip, Lenovo clocks and charge
-`…-overclock.zip` | same kernel, asks 2016 MHz for the CPU, without effect, and 650 MHz for the GPU; charge up to 3 A
-`…-overclock-2208.zip` | same kernel, asks 2208 MHz for the CPU, without effect, and 700 MHz for the GPU; charge up to 3 A
+`…-overclock.zip` | same kernel, GPU 650 MHz, charge up to 3 A
+`…-overclock-gpu700.zip` | same kernel, GPU 700 MHz, charge up to 3 A
 `Image.gz-dtb` | kernel and both device trees, for the ROM build
 `kernel.config`, `release.txt`, `SHA256SUMS`, `build.log` | configuration, commit, sums, log
 `modules.tar.gz` | empty: everything is in the kernel
 
 ## Clock variants
 
-Only the device tree changes.
+Only the device tree changes: the GPU clock (650 or 700 MHz instead of 600) and the [charge current](hardware.md#charge). The real speed of the GPU has not been measured yet.
 
-- The normal table stops at 1804.8 MHz (CPU) and 600 MHz (GPU).
-- **2016 MHz**: the fuses of the chip give a voltage up to this frequency.
-- **2208 MHz**: no factory voltage above 2016 MHz. `cpr4-apss-regulator` continues the line of the last two voltages, up to 1.065 V, the limit of the platform. It can run hot or damage data.
-- **The CPU does not go faster with either of them.** Measured on a TB-X605F with r46, with the cycle counter: the register of the PLL takes the value (`L` = 115, so 2208 MHz) and the cores still run at 1804 MHz. The chip limits itself, whatever the voltage. Only the fraction of the PLL has an effect: 1814 MHz at most, 0.5 % more, and no variant uses it. Applications show the frequency that was asked, not the real one.
-- What stays in these zips: the higher charge current, and the GPU clock, whose real speed was not measured.
-- The three trees of a model have the same identifiers. Never put two in an image.
+### Why the CPU stays at 1804.8 MHz
+
+- Up to r48, two zips asked for 2016 and 2208 MHz. Measured on a TB-X605F with r46, with the cycle counter: the register of the PLL takes the value (`L` = 115, so 2208 MHz) and the cores still run at 1804 MHz. The chip limits itself, whatever the voltage. The [mainline driver](https://github.com/msm8953-mainline/linux/blob/7.1.3/main/drivers/clk/qcom/apcs-msm8953.c) says the same: "CPU PLLs on those SoCs are clamping L value internally".
+- These zips asked for a higher voltage for nothing, so more heat. Applications showed the frequency that was asked, not the real one. They were removed in r49.
+- The fraction of the PLL gives 1814 MHz, 0.5 % more. It was only tried for less than 100 ms, with the cores moved to another clock. It cannot change while the cores use the PLL: the mainline driver refuses it ("clock needs to be gated"), and this kernel changes the speed with the cores on the PLL. Not worth the risk of a hang.
+
+The three trees of a model have the same identifiers. Never put two in an image.
 
 ## Install
 
