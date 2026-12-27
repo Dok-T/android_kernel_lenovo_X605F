@@ -40,9 +40,20 @@
 	};
 };
 
-/* USB: no VBUS from the PMI8950 OTG regulator; Lenovo OTG, Type-C and pogo GPIOs (dwc3-msm) */
+/*
+ * USB host: VBUS comes from an external boost (Lenovo OTG, Type-C and pogo GPIOs, dwc3-msm), not from
+ * the PMI8950 OTG regulator. The charger sees that VBUS on USBIN: it must not charge from it.
+ */
+&qpnp_smbcharger {
+	lenovo,ext-otg-ignore-usbin;
+
+	smbcharger_external_otg: qcom,smbcharger-external-otg {
+		regulator-name = "smbcharger_external_otg";
+	};
+};
+
 &usb3 {
-	/delete-property/ vbus_dwc3-supply;
+	vbus_dwc3-supply = <&smbcharger_external_otg>;
 	msmdwc,typec_en_pin = <&tlmm 13 0>;
 	msmdwc,boost_en_pin = <&tlmm 12 0>;
 	msmdwc,otg_flag_pin = <&tlmm 20 0>;

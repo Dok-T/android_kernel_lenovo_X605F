@@ -167,6 +167,8 @@ struct smbchg_chip {
 	bool				ignore_typec_current;
 	bool				fast_charge;
 	bool				otg_pinctrl;
+	bool				ext_otg_ignore_usbin;
+	bool				ext_otg_on;
 	u8				original_usbin_allowance;
 	struct parallel_usb_cfg		parallel;
 	struct delayed_work		parallel_en_work;
@@ -816,6 +818,10 @@ static bool is_usb_present(struct smbchg_chip *chip)
 {
 	int rc;
 	u8 reg;
+
+	/* USBIN sees the VBUS that the board itself feeds to the USB device */
+	if (READ_ONCE(chip->ext_otg_on))
+		return false;
 
 	rc = smbchg_read(chip, &reg, chip->usb_chgpth_base + RT_STS, 1);
 	if (rc < 0) {
@@ -3730,6 +3736,12 @@ static int smbchg_external_otg_regulator_enable(struct regulator_dev *rdev)
 		return rc;
 	}
 
+	if (chip->ext_otg_ignore_usbin) {
+		WRITE_ONCE(chip->ext_otg_on, true);
+		pr_smb(PR_STATUS, "External OTG supply on, ignoring USBIN\n");
+		return 0;
+	}
+
 	rc = smbchg_read(chip, &chip->original_usbin_allowance,
 			chip->usb_chgpth_base + USBIN_CHGR_CFG, 1);
 	if (rc < 0) {
@@ -3769,6 +3781,12 @@ static int smbchg_external_otg_regulator_disable(struct regulator_dev *rdev)
 	if (rc < 0) {
 		dev_err(chip->dev, "Couldn't unsuspend charger rc=%d\n", rc);
 		return rc;
+	}
+
+	if (chip->ext_otg_ignore_usbin) {
+		WRITE_ONCE(chip->ext_otg_on, false);
+		pr_smb(PR_STATUS, "External OTG supply off\n");
+		return 0;
 	}
 
 	/*
@@ -6728,6 +6746,13 @@ static irqreturn_t usbin_uv_handler(int irq, void *_chip)
 	int rc;
 	u8 reg;
 
+	/*
+	 * Not a charger. Going on would put the USB PHY in high-Z for the
+	 * charger detection and disconnect the host.
+	 */
+	if (READ_ONCE(chip->ext_otg_on))
+		goto out;
+
 	rc = smbchg_read(chip, &reg, chip->usb_chgpth_base + RT_STS, 1);
 	if (rc) {
 		pr_err("could not read rt sts: %d", rc);
@@ -6818,6 +6843,9 @@ static irqreturn_t src_detect_handler(int irq, void *_chip)
 	bool usb_present = is_usb_present(chip);
 	bool src_detect = is_src_detect_high(chip);
 	int rc;
+
+	if (READ_ONCE(chip->ext_otg_on))
+		goto out;
 
 	pr_smb(PR_STATUS,
 		"%s chip->usb_present = %d usb_present = %d src_detect = %d hvdcp_3_det_ignore_uv=%d\n",
@@ -7819,6 +7847,8 @@ static int smb_parse_dt(struct smbchg_chip *chip)
 				"qcom,skip-usb-notification");
 
 	chip->otg_pinctrl = of_property_read_bool(node, "qcom,otg-pinctrl");
+	chip->ext_otg_ignore_usbin =
+		of_property_read_bool(node, "lenovo,ext-otg-ignore-usbin");
 
 	return 0;
 }
