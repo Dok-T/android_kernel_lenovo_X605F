@@ -2039,6 +2039,46 @@ static void dwc3_msm_modify_pipectl(struct dwc3 *dwc, bool set)
 	dwc3_msm_write_reg(mdwc->base, DWC3_GUSB3PIPECTL(0), reg);
 }
 
+/*
+ * Tell the core the period of its reference clock, which times the SOF of a
+ * host. The 3.18 and 4.9 kernels of the MSM8953 do it; this driver, made for
+ * newer chips, did not. dwc3_ref_clk_period() of mainline gives the same
+ * values. The first call comes before mdwc->dwc3 is set.
+ */
+static void dwc3_msm_update_ref_clk(struct dwc3_msm *mdwc, struct dwc3 *dwc)
+{
+	u32 reg;
+
+	if (mdwc->utmi_clk_rate != 19200000) {
+		dev_warn(mdwc->dev, "Unsupported utmi_clk_rate: %u\n",
+			 mdwc->utmi_clk_rate);
+		return;
+	}
+
+	/* Period of 52 ns */
+	reg = dwc3_msm_read_reg(mdwc->base, DWC3_GUCTL);
+	reg &= ~DWC3_GUCTL_REFCLKPER;
+	reg |= 52 << __ffs(DWC3_GUCTL_REFCLKPER);
+	dwc3_msm_write_reg(mdwc->base, DWC3_GUCTL, reg);
+
+	/* 16 kHz from the sleep clock of 32 kHz */
+	reg = dwc3_msm_read_reg(mdwc->base, DWC3_GCTL);
+	reg &= ~DWC3_GCTL_PWRDNSCALEMASK;
+	reg |= DWC3_GCTL_PWRDNSCALE(2);
+	dwc3_msm_write_reg(mdwc->base, DWC3_GCTL, reg);
+
+	if (dwc->revision < DWC3_REVISION_250A)
+		return;
+
+	reg = dwc3_msm_read_reg(mdwc->base, DWC3_GFLADJ);
+	reg &= ~(DWC3_GFLADJ_REFCLK_240MHZ_DECR | DWC3_GFLADJ_REFCLK_FLADJ);
+	reg |= 12 << __ffs(DWC3_GFLADJ_REFCLK_240MHZ_DECR);
+	reg |= DWC3_GFLADJ_REFCLK_240MHZDECR_PLS1;
+	reg |= DWC3_GFLADJ_REFCLK_LPM_SEL;
+	reg |= 200 << __ffs(DWC3_GFLADJ_REFCLK_FLADJ);
+	dwc3_msm_write_reg(mdwc->base, DWC3_GFLADJ, reg);
+}
+
 static void dwc3_msm_notify_event(struct dwc3 *dwc, unsigned int event,
 							unsigned int value)
 {
@@ -2100,6 +2140,7 @@ static void dwc3_msm_notify_event(struct dwc3 *dwc, unsigned int event,
 				& ~PIPE_UTMI_CLK_DIS);
 		}
 
+		dwc3_msm_update_ref_clk(mdwc, dwc);
 		dwc->tx_fifo_size = mdwc->tx_fifo_size;
 		break;
 	case DWC3_CONTROLLER_CONNDONE_EVENT:

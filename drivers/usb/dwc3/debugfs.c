@@ -70,6 +70,7 @@ static const struct debugfs_reg32 dwc3_regs[] = {
 	dump_register(GGPIO),
 	dump_register(GUID),
 	dump_register(GUCTL),
+	dump_register(GFLADJ),
 	dump_register(GBUSERRADDR0),
 	dump_register(GBUSERRADDR1),
 	dump_register(GPRTBIMAP0),
