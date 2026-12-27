@@ -38,7 +38,7 @@ MODULE_LICENSE("GPL");
 MODULE_DESCRIPTION("rtl871x wireless lan driver");
 MODULE_AUTHOR("Larry Finger");
 
-static char ifname[IFNAMSIZ] = "wlan%d";
+static char ifname[IFNAMSIZ] = "wlanusb%d";
 
 /* module param defaults */
 static int chip_version = RTL8712_2ndCUT;
@@ -211,7 +211,7 @@ struct net_device *r8712_init_netdev(void)
 	if (!pnetdev)
 		return NULL;
 	if (dev_alloc_name(pnetdev, ifname) < 0) {
-		strcpy(ifname, "wlan%d");
+		strcpy(ifname, "wlanusb%d");
 		dev_alloc_name(pnetdev, ifname);
 	}
 	padapter = netdev_priv(pnetdev);

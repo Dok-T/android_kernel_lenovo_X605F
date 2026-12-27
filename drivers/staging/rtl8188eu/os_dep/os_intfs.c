@@ -80,11 +80,11 @@ int rtw_mc2u_disable;
 
 static int rtw_80211d;
 
-static char *ifname = "wlan%d";
+static char *ifname = "wlanusb%d";
 module_param(ifname, charp, 0644);
 MODULE_PARM_DESC(ifname, "The default name to allocate for first interface");
 
-static char *if2name = "wlan%d";
+static char *if2name = "wlanusb%d";
 module_param(if2name, charp, 0644);
 MODULE_PARM_DESC(if2name, "The default name to allocate for second interface");
 

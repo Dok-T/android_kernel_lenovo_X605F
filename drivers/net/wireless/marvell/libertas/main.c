@@ -881,8 +881,8 @@ static void lbs_free_adapter(struct lbs_private *priv)
 {
 	lbs_free_cmd_buffer(priv);
 	kfifo_free(&priv->event_fifo);
-	timer_delete_sync(&priv->command_timer);
-	timer_delete_sync(&priv->tx_lockup_timer);
+	del_timer_sync(&priv->command_timer);
+	del_timer_sync(&priv->tx_lockup_timer);
 	del_timer(&priv->auto_deepsleep_timer);
 }
 
@@ -925,7 +925,7 @@ struct lbs_private *lbs_add_card(void *card, struct device *dmdev)
 		goto err_wdev;
 	}
 
-	dev = alloc_netdev(0, "wlan%d", NET_NAME_UNKNOWN, ether_setup);
+	dev = alloc_netdev(0, "wlanusb%d", NET_NAME_UNKNOWN, ether_setup);
 	if (!dev) {
 		dev_err(dmdev, "no memory for network device instance\n");
 		goto err_adapter;
@@ -944,7 +944,7 @@ struct lbs_private *lbs_add_card(void *card, struct device *dmdev)
 
 	priv->card = card;
 
-	strcpy(dev->name, "wlan%d");
+	strcpy(dev->name, "wlanusb%d");
 
 	lbs_deb_thread("Starting main thread...\n");
 	init_waitqueue_head(&priv->waitq);
