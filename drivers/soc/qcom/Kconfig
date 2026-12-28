@@ -455,6 +455,16 @@ config MSM_SUBSYSTEM_RESTART
 	  It also notifies userspace of transitions between these states via
 	  sysfs.
 
+config QCOM_MICRODUMP
+	tristate "Qualcomm Technologies, Inc. Microdump Support"
+	depends on MSM_SUBSYSTEM_RESTART
+	depends on QCOM_SMEM
+	help
+	  This enables microdump feature. It collects
+	  crash data from SMEM whenever modem subsytem
+	  crashes and stores it under /dev to expose
+	  to user space.
+
 config MSM_PIL
 	bool "Peripheral image loading"
 	select FW_LOADER
