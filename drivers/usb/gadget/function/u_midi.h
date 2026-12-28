@@ -31,6 +31,9 @@ struct f_midi_opts {
 	 */
 	 struct mutex			lock;
 	 int				refcnt;
+
+	/* The "f_midi" device of Android, for the first instance only */
+	struct device			*alsa_device;
 };
 
 #endif /* U_MIDI_H */

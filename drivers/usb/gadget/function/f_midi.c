@@ -110,6 +110,7 @@ static inline struct f_midi *func_to_midi(struct usb_function *f)
 static void f_midi_transmit(struct f_midi *midi);
 static void f_midi_rmidi_free(struct snd_rawmidi *rmidi);
 static void f_midi_free_inst(struct usb_function_instance *f);
+static void remove_alsa_device(struct f_midi_opts *opts);
 
 DECLARE_UAC_AC_HEADER_DESCRIPTOR(1);
 DECLARE_USB_MIDI_OUT_JACK_DESCRIPTOR(1);
@@ -1224,6 +1225,7 @@ static void f_midi_free_inst(struct usb_function_instance *f)
 	mutex_unlock(&opts->lock);
 
 	if (free) {
+		remove_alsa_device(opts);
 		if (opts->id_allocated)
 			kfree(opts->id);
 		kfree(opts);
@@ -1259,16 +1261,36 @@ static struct device_attribute *alsa_function_attributes[] = {
 	NULL
 };
 
+/* There is one name for the device: only one instance can have it */
+static unsigned long alsa_device_used;
+
+static void remove_alsa_device(struct f_midi_opts *opts)
+{
+	if (!opts->alsa_device)
+		return;
+	device_destroy(opts->alsa_device->class, opts->alsa_device->devt);
+	opts->alsa_device = NULL;
+	clear_bit_unlock(0, &alsa_device_used);
+}
+
 static int create_alsa_device(struct usb_function_instance *fi)
 {
+	struct f_midi_opts *opts = container_of(fi, struct f_midi_opts,
+						func_inst);
 	struct device *dev;
 	struct device_attribute **attrs;
 	struct device_attribute *attr;
 	int err = 0;
 
+	/* The other instances work without it */
+	if (test_and_set_bit_lock(0, &alsa_device_used))
+		return 0;
+
 	dev = create_function_device("f_midi");
-	if (IS_ERR(dev))
+	if (IS_ERR(dev)) {
+		clear_bit_unlock(0, &alsa_device_used);
 		return PTR_ERR(dev);
+	}
 
 	attrs = alsa_function_attributes;
 	if (attrs) {
@@ -1276,13 +1298,19 @@ static int create_alsa_device(struct usb_function_instance *fi)
 			err = device_create_file(dev, attr);
 		if (err) {
 			device_destroy(dev->class, dev->devt);
+			clear_bit_unlock(0, &alsa_device_used);
 			return -EINVAL;
 		}
 	}
 	dev_set_drvdata(dev, fi);
+	opts->alsa_device = dev;
 	return 0;
 }
 #else
+static void remove_alsa_device(struct f_midi_opts *opts)
+{
+}
+
 static int create_alsa_device(struct usb_function_instance *fi)
 {
 	return 0;
