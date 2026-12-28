@@ -1512,6 +1512,7 @@ mtp_function_unbind(struct usb_configuration *c, struct usb_function *f)
 	mutex_unlock(&dev->read_mutex);
 
 	kfree(f->os_desc_table);
+	f->os_desc_table = NULL;
 	f->os_desc_n = 0;
 	fi_mtp->func_inst.f = NULL;
 }

@@ -1070,6 +1070,7 @@ fail:
 	if (rndis->notify_req) {
 		kfree(rndis->notify_req->buf);
 		usb_ep_free_request(rndis->notify, rndis->notify_req);
+		rndis->notify_req = NULL;
 	}
 
 	/* we might as well release our claims on endpoints */
@@ -1108,6 +1109,7 @@ rndis_qc_unbind(struct usb_configuration *c, struct usb_function *f)
 	c->cdev->gadget->bam2bam_func_enabled = false;
 	kfree(rndis->notify_req->buf);
 	usb_ep_free_request(rndis->notify, rndis->notify_req);
+	rndis->notify_req = NULL;
 
 	/*
 	 * call flush_workqueue to make sure that any pending
