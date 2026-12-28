@@ -1438,6 +1438,12 @@ err_purge_funcs:
 	purge_configs_funcs(gi);
 err_comp_cleanup:
 	composite_dev_cleanup(cdev);
+	/*
+	 * As in unbind: a function that waits for its user, such as f_uvc,
+	 * would keep the controller off for the next gadget.
+	 */
+	cdev->deactivations = 0;
+	gadget->deactivated = false;
 	return ret;
 }
 
