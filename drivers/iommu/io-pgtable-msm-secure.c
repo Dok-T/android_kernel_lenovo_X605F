@@ -153,8 +153,11 @@ static int msm_secure_map(struct io_pgtable_ops *ops, unsigned long iova,
 
 	kfree(pa);
 
-	if (ret || resp)
+	if (ret || resp) {
+		pr_err_ratelimited("TZ refused cb %u iova 0x%lx size 0x%zx\n",
+				   cfg->arm_msm_secure_cfg.cbndx, iova, size);
 		return -EINVAL;
+	}
 
 	return 0;
 }
@@ -279,10 +282,14 @@ static int msm_secure_map_sg(struct io_pgtable_ops *ops, unsigned long iova,
 				IOMMU_SECURE_MAP2_FLAT), &desc);
 		resp = desc.ret[0];
 
-		if (ret || resp)
+		if (ret || resp) {
+			pr_err_ratelimited("TZ refused cb %u iova 0x%lx size 0x%lx\n",
+					   cfg->arm_msm_secure_cfg.cbndx, iova,
+					   len);
 			ret = -EINVAL;
-		else
+		} else {
 			ret = len;
+		}
 	}
 	mutex_unlock(&data->pgtbl_lock);
 
