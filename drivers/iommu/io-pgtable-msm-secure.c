@@ -109,13 +109,20 @@ static int msm_secure_map(struct io_pgtable_ops *ops, unsigned long iova,
 	void *flush_va, *flush_va_end;
 	struct scm_desc desc = {0};
 	int ret = -EINVAL;
+	phys_addr_t *pa;
 	u32 resp;
 
 	if (!IS_ALIGNED(iova, SZ_1M) || !IS_ALIGNED(paddr, SZ_1M) ||
 			!IS_ALIGNED(size, SZ_1M))
 		return -EINVAL;
 
-	desc.args[0] = virt_to_phys(&paddr);
+	/* TZ reads the address: it cannot be on a virtually mapped stack */
+	pa = kmalloc(sizeof(*pa), GFP_KERNEL);
+	if (!pa)
+		return -ENOMEM;
+	*pa = paddr;
+
+	desc.args[0] = virt_to_phys(pa);
 	desc.args[1] = 1;
 	desc.args[2] = size;
 	desc.args[3] = cfg->arm_msm_secure_cfg.sec_id;
@@ -124,7 +131,7 @@ static int msm_secure_map(struct io_pgtable_ops *ops, unsigned long iova,
 	desc.args[6] = size;
 	desc.args[7] = 0;
 
-	flush_va = &paddr;
+	flush_va = pa;
 	flush_va_end = (void *)
 		(((unsigned long) flush_va) + sizeof(phys_addr_t));
 
@@ -143,6 +150,8 @@ static int msm_secure_map(struct io_pgtable_ops *ops, unsigned long iova,
 		resp = desc.ret[0];
 	}
 	mutex_unlock(&data->pgtbl_lock);
+
+	kfree(pa);
 
 	if (ret || resp)
 		return -EINVAL;
@@ -193,10 +202,16 @@ static int msm_secure_map_sg(struct io_pgtable_ops *ops, unsigned long iova,
 		if (!IS_ALIGNED(pa, SZ_1M))
 			return -EINVAL;
 
-		desc.args[0] = virt_to_phys(&pa);
+		/* TZ reads the list: it cannot be on a virtually mapped stack */
+		pa_list = kmalloc(sizeof(*pa_list), GFP_KERNEL);
+		if (!pa_list)
+			return -ENOMEM;
+		pa_list[0] = pa;
+
+		desc.args[0] = virt_to_phys(pa_list);
 		desc.args[1] = cnt;
 		desc.args[2] = len;
-		flush_va = &pa;
+		flush_va = pa_list;
 	} else {
 		sgiter = sg;
 		if (!IS_ALIGNED(sgiter->length, SZ_1M))
