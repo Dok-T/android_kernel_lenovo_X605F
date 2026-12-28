@@ -505,7 +505,7 @@ int32_t legacy_msm_camera_spi_write(struct msm_camera_i2c_client *client,
 		&client->spi_client->cmd_tbl.page_program;
 	uint8_t header_len = sizeof(pg->opcode) + pg->addr_len + pg->dummy_len;
 	uint16_t len = 0;
-	char buf[data_type];
+	char *buf;
 	char *tx;
 	int rc = -EINVAL;
 	if (((client->addr_type != MSM_CAMERA_I2C_BYTE_ADDR)
@@ -516,6 +516,9 @@ int32_t legacy_msm_camera_spi_write(struct msm_camera_i2c_client *client,
 		return rc;
 	S_I2C_DBG("Data: 0x%x\n", data);
 	len = header_len + (uint8_t)data_type;
+	buf = kzalloc(data_type, GFP_KERNEL);
+	if (!buf)
+		goto NOMEM;
 	tx = kmalloc(len, GFP_KERNEL | GFP_DMA);
 	if (!tx)
 		goto NOMEM;
@@ -533,11 +536,13 @@ int32_t legacy_msm_camera_spi_write(struct msm_camera_i2c_client *client,
 	goto OUT;
 NOMEM:
 	pr_err("%s: memory allocation failed\n", __func__);
+	kfree(buf);
 	return -ENOMEM;
 ERROR:
 	pr_err("%s: error write\n", __func__);
 OUT:
 	kfree(tx);
+	kfree(buf);
 	return rc;
 }
 int32_t legacy_msm_camera_spi_write_table(struct msm_camera_i2c_client *client,
