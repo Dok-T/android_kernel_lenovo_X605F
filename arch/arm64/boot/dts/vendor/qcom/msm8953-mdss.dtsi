@@ -193,7 +193,12 @@
 		smmu_mdp_sec: qcom,smmu_mdp_sec_cb {
 			compatible = "qcom,smmu_mdp_sec";
 			iommus = <&apps_iommu 0xC01 0>; /* For SEC Ctx Bank */
-			qcom,iommu-dma-addr-pool = <0x08000000 0xF8000000>;
+			/*
+			 * TZ maps this bank and refuses a buffer that ends at
+			 * 4 GB, where the allocator starts. Stop where the
+			 * secure banks of Venus do.
+			 */
+			qcom,iommu-dma-addr-pool = <0x08000000 0x71000000>;
 			qcom,secure-context-bank;
 			qcom,iommu-vmid = <0x11>; /*VMID_CP_SEC_DISPLAY*/
 		};
