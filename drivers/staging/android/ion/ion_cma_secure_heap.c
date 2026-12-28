@@ -715,6 +715,8 @@ static int ion_secure_cma_allocate(struct ion_heap *heap,
 
 			pr_err("%s: failed to secure buffer\n", __func__);
 			__ion_secure_cma_free(sheap, buf, true);
+		} else {
+			buffer->sg_table = buf->table;
 		}
 		return ret;
 	} else {
