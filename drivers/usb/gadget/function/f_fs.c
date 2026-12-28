@@ -2235,7 +2235,7 @@ typedef int (*ffs_os_desc_callback)(enum ffs_os_desc_type entity,
 static int __must_check ffs_do_single_desc(struct ffs_data *ffs,
 					   char *data, unsigned int len,
 					   ffs_entity_callback entity,
-					   void *priv)
+					   void *priv, int *current_class)
 {
 	struct usb_descriptor_header *_ds = (void *)data;
 	u8 length;
@@ -2295,6 +2295,7 @@ static int __must_check ffs_do_single_desc(struct ffs_data *ffs,
 		__entity(INTERFACE, ds->bInterfaceNumber);
 		if (ds->iInterface)
 			__entity(STRING, ds->iInterface);
+		*current_class = ds->bInterfaceClass;
 	}
 		break;
 
@@ -2309,6 +2310,14 @@ static int __must_check ffs_do_single_desc(struct ffs_data *ffs,
 		break;
 
 	case HID_DT_HID:
+		/*
+		 * A vendor-specific interface may use the same type for its
+		 * own data, as the controllers for Xbox 360 do (17 bytes)
+		 */
+		if (*current_class == USB_CLASS_VENDOR_SPEC) {
+			pr_vdebug("vendor descriptor\n");
+			break;
+		}
 		pr_vdebug("hid descriptor\n");
 		if (length != sizeof(struct hid_descriptor))
 			goto inv_length;
@@ -2372,6 +2381,7 @@ static int __must_check ffs_do_descs(struct ffs_data *ffs, unsigned int count,
 {
 	const unsigned _len = len;
 	unsigned long num = 0;
+	int current_class = -1;
 
 	ENTER();
 
@@ -2394,7 +2404,8 @@ static int __must_check ffs_do_descs(struct ffs_data *ffs, unsigned int count,
 		if (!data)
 			return _len - len;
 
-		ret = ffs_do_single_desc(ffs, data, len, entity, priv);
+		ret = ffs_do_single_desc(ffs, data, len, entity, priv,
+					 &current_class);
 		if (unlikely(ret < 0)) {
 			pr_debug("%s returns %d\n", __func__, ret);
 			return ret;
