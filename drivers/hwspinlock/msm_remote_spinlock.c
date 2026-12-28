@@ -481,10 +481,10 @@ static int remote_spinlock_init_address_smem(int id, _remote_spinlock_t *lock)
 	if (id >= SMEM_SPINLOCK_COUNT)
 		return -EINVAL;
 
-		spinlock_start = qcom_smem_get(QCOM_SMEM_HOST_ANY,
-				    SMEM_SPINLOCK_ARRAY_SIZE,
-				    &size);
-	if (spinlock_start == NULL)
+	spinlock_start = qcom_smem_get(QCOM_SMEM_HOST_ANY,
+				       SMEM_SPINLOCK_ARRAY_SIZE,
+				       &size);
+	if (IS_ERR_OR_NULL(spinlock_start))
 		return -ENXIO;
 
 	*lock = spinlock_start + id;
