@@ -77,6 +77,27 @@ extern unsigned int gesture_enable;
 static DEFINE_MUTEX(fts_panel_lock);
 static int fts_panel_gpio = -1;
 
+/*
+ * The panel resets the touch part of the chip too, and that moves the interrupt
+ * line. The chip does not answer on I2C before its firmware runs, about 50 ms
+ * after the end of the reset. It raises the line again then.
+ */
+#define FTS_RESET_DEAF_MS	40
+static bool fts_in_reset;
+static unsigned long fts_reset_end;
+
+static bool fts_is_deaf(void)
+{
+    bool deaf;
+
+    mutex_lock(&fts_panel_lock);
+    if (fts_reset_end && time_after_eq(jiffies, fts_reset_end))
+        fts_reset_end = 0;
+    deaf = fts_in_reset || fts_reset_end;
+    mutex_unlock(&fts_panel_lock);
+    return deaf;
+}
+
 static void fts_set_panel_gpio(int gpio)
 {
     mutex_lock(&fts_panel_lock);
@@ -90,6 +111,8 @@ void fts_ft8201_panel_reset_step(int step, unsigned int delay_us)
         return;
 
     mutex_lock(&fts_panel_lock);
+    fts_in_reset = step == 1;
+    fts_reset_end = step == 3 ? (jiffies + msecs_to_jiffies(FTS_RESET_DEAF_MS)) ?: 1 : 0;
     if (gpio_is_valid(fts_panel_gpio)) {
         gpio_set_value_cansleep(fts_panel_gpio, step == 3);
         if (delay_us)
@@ -963,6 +986,10 @@ static irqreturn_t fts_ts_interrupt(int irq, void *data)
         FTS_ERROR("[INTR]: Invalid fts_ts_data");
         return IRQ_HANDLED;
     }
+
+    /* The panel turned the chip off and on, no finger did this */
+    if (fts_is_deaf())
+        return IRQ_HANDLED;
 
 #if FTS_ESDCHECK_EN
     fts_esdcheck_set_intr(1);
