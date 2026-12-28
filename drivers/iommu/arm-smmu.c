@@ -3953,10 +3953,11 @@ static size_t msm_secure_smmu_map_sg(struct iommu_domain *domain,
 
 	ret = ops->map_sg(ops, iova, sg, nents, prot, &size);
 
-	if (!ret)
-		msm_secure_smmu_unmap(domain, iova, size);
-
-	return ret;
+	/*
+	 * TZ maps everything or nothing. Report a failure as nothing mapped:
+	 * the callers would read a negative value as a huge mapped size.
+	 */
+	return ret < 0 ? 0 : ret;
 }
 
 void *get_smmu_from_addr(struct iommu_device *iommu, void __iomem *addr)
