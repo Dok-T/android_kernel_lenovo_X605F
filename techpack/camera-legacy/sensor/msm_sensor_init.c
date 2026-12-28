@@ -177,7 +177,6 @@ static long msm_sensor_init_subdev_do_ioctl(
 	case VIDIOC_MSM_SENSOR_INIT_CFG_LEGACY32: {
 		struct sensor_init_cfg_data_legacy32 *u32l = arg;
 		struct sensor_init_cfg_data sensor_init_data;
-		__u32 setting;
 		int i;
 
 		memset(&sensor_init_data, 0, sizeof(sensor_init_data));

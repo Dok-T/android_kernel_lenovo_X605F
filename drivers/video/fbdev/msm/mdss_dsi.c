@@ -555,7 +555,9 @@ static int mdss_dsi_panel_power_on(struct mdss_panel_data *pdata)
 {
     int ret = 0;
     struct mdss_dsi_ctrl_pdata *ctrl_pdata = NULL;
+#if IS_ENABLED(CONFIG_MACH_XIAOMI_VINCE)
     bool is_vince = false;
+#endif
 #if IS_ENABLED(CONFIG_MACH_XIAOMI_TIFFANY)
     bool is_tiffany = false;
 #endif

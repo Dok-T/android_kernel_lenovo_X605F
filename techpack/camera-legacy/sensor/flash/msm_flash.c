@@ -203,14 +203,15 @@ static int msm_torch_led_num;
 static int32_t msm_torch_create_classdev(struct platform_device *pdev,
 				void *data)
 {
-	int ysl_led_base = 0;
+#if IS_ENABLED(CONFIG_MACH_XIAOMI_MSM8953)
+	int ysl_led_base = msm_torch_led_num;
+#endif
 	bool is_ysl = false;
 	int32_t rc = 0;
 	int32_t i;
 	struct msm_flash_ctrl_t *fctrl = data;
 
 #if IS_ENABLED(CONFIG_MACH_XIAOMI_MSM8953)
-	ysl_led_base = msm_torch_led_num;
 	is_ysl = xiaomi_msm8953_mach_get() == XIAOMI_MSM8953_MACH_YSL;
 #endif
 
@@ -872,7 +873,9 @@ static int32_t msm_flash_config(struct msm_flash_ctrl_t *flash_ctrl,
 	int32_t rc = 0;
 	struct msm_flash_cfg_data_t *flash_data =
         (struct msm_flash_cfg_data_t *) argp;
+#if IS_ENABLED(CONFIG_MACH_XIAOMI_VINCE)
     int is_vince = (xiaomi_msm8953_mach_get() == XIAOMI_MSM8953_MACH_VINCE);
+#endif
 
     mutex_lock(flash_ctrl->flash_mutex);
 

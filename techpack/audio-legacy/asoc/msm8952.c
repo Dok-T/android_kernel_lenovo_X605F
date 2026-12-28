@@ -638,7 +638,6 @@ int is_ext_spk_gpio_support(struct platform_device *pdev,
 			struct msm_asoc_mach_data *pdata)
 {
 	const char *spk_ext_pa = "qcom,msm-spk-ext-pa";
-	int mach = xiaomi_msm8953_mach_get();
 
 	pr_debug("%s:Enter\n", __func__);
 
@@ -655,8 +654,8 @@ int is_ext_spk_gpio_support(struct platform_device *pdev,
 			return -EINVAL;
 		}
 #if IS_ENABLED(CONFIG_MACH_XIAOMI_TIFFANY)
-		if (mach == XIAOMI_MSM8953_MACH_TIFFANY)
-            ext_pa_gpio = pdata->spk_ext_pa_gpio;
+		if (xiaomi_msm8953_mach_get() == XIAOMI_MSM8953_MACH_TIFFANY)
+			ext_pa_gpio = pdata->spk_ext_pa_gpio;
 #endif
 #if IS_ENABLED(CONFIG_MACH_XIAOMI_MIDO)
 		if (xiaomi_msm8953_mach_get() == XIAOMI_MSM8953_MACH_MIDO)
