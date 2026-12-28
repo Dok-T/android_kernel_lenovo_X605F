@@ -24,6 +24,7 @@ struct f_uvc_opts {
 	unsigned int					streaming_interval;
 	unsigned int					streaming_maxpacket;
 	unsigned int					streaming_maxburst;
+	char						function_name[32];
 
 	/*
 	 * Control descriptors array pointers for full-/high-speed and
