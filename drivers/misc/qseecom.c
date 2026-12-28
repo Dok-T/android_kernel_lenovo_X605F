@@ -1267,6 +1267,10 @@ static int qseecom_create_bridge_for_secbuf(int ion_fd, struct dma_buf *dmabuf,
 	uint32_t nelems;
 	struct scatterlist *sg = sgt->sgl;
 
+	/* Without shm bridges, TrustZone needs no bridge to reach the buffer */
+	if (!qtee_shmbridge_is_enabled())
+		return 0;
+
 	ret = dma_buf_get_flags(dmabuf, &dma_buf_flags);
 	if (ret) {
 		pr_err("failed to get dmabuf flag for fd %d\n",
