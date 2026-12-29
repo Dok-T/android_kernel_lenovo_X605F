@@ -122,6 +122,19 @@ void fts_ft8201_panel_reset_step(int step, unsigned int delay_us)
 }
 EXPORT_SYMBOL(fts_ft8201_panel_reset_step);
 
+/*
+ * Without power the chip pulls the interrupt line and does not answer. The last
+ * close of the framebuffer turns the panel off without a blank event, so the
+ * suspend below does not always come first. The next panel reset ends this.
+ */
+void fts_ft8201_panel_off(void)
+{
+    mutex_lock(&fts_panel_lock);
+    fts_in_reset = true;
+    mutex_unlock(&fts_panel_lock);
+}
+EXPORT_SYMBOL(fts_ft8201_panel_off);
+
 bool fts_ft8201_gesture_keeps_power(void)
 {
     return gesture_enable == 1;
@@ -1729,6 +1742,12 @@ static int fts_ts_suspend(struct device *dev)
 #endif
 
     fts_irq_disable();
+
+    /* The panel is off already: there is no chip to put to sleep */
+    if (fts_is_deaf()) {
+        ts_data->suspended = true;
+        return 0;
+    }
 
 #if FTS_POWER_SOURCE_CUST_EN
     ret = fts_power_source_ctrl(ts_data, DISABLE);

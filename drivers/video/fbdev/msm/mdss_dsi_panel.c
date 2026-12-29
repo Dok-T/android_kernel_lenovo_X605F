@@ -577,9 +577,11 @@ int mdss_dsi_panel_reset(struct mdss_panel_data *pdata, int enable)
             mdelay(10);
         } else
 #endif
-        if (x605f_ft8201_panel(pinfo))
+        if (x605f_ft8201_panel(pinfo)) {
+            if (!fts_ft8201_gesture_keeps_power())
+                fts_ft8201_panel_off();
             gpio_set_value(ctrl_pdata->rst_gpio, 1);
-        else if (!is_vince || pullDownReset)
+        } else if (!is_vince || pullDownReset)
             gpio_set_value((ctrl_pdata->rst_gpio), 0);
         gpio_free(ctrl_pdata->rst_gpio);
         if (gpio_is_valid(ctrl_pdata->lcd_mode_sel_gpio)) {

@@ -20,6 +20,8 @@
  * 3 = second delay); delay_us is the delay of that step.
  */
 void fts_ft8201_panel_reset_step(int step, unsigned int delay_us);
+/* The panel supplies go off, and the touch part of the chip with them. */
+void fts_ft8201_panel_off(void);
 /* True when wake gestures need the panel supplies kept on in suspend. */
 bool fts_ft8201_gesture_keeps_power(void);
 /* Headset plug state: the firmware switches its noise mode (reg 0x90). */
@@ -27,6 +29,7 @@ void fts_ft8201_headset_notify(bool plugged);
 #else
 static inline void fts_ft8201_panel_reset_step(int step,
 					       unsigned int delay_us) { }
+static inline void fts_ft8201_panel_off(void) { }
 static inline bool fts_ft8201_gesture_keeps_power(void) { return false; }
 static inline void fts_ft8201_headset_notify(bool plugged) { }
 #endif
