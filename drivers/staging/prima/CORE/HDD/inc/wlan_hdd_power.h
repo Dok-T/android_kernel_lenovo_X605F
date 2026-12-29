@@ -90,6 +90,7 @@
 
 void hdd_conf_mcastbcast_filter(hdd_context_t* pHddCtx, v_BOOL_t setfilter);
 VOS_STATUS hdd_conf_arp_offload(hdd_adapter_t* pAdapter, int fenable);
+void hdd_set_grat_arp_keepalive(hdd_adapter_t *pAdapter);
 /*
  * Function: hdd_conf_hostoffload
  *           Central function to configure the supported offloads,

@@ -1009,6 +1009,47 @@ end:
 }
 #endif
 
+/*
+ * Some access points forget a station that sends no data frame for a few
+ * minutes and do not count the null frames of gStaKeepAlivePeriod. Have the
+ * firmware send an unsolicited ARP reply at that period instead, also while
+ * the system sleeps. Same request as gStaKeepAliveMethod=2 of qcacld-3.0.
+ */
+void hdd_set_grat_arp_keepalive(hdd_adapter_t *pAdapter)
+{
+    hdd_context_t *pHddCtx = WLAN_HDD_GET_CTX(pAdapter);
+    tSirKeepAliveReq request;
+    struct in_device *in_dev;
+    struct in_ifaddr *ifa;
+    __be32 addr = 0;
+
+    if ((WLAN_HDD_INFRA_STATION != pAdapter->device_mode) ||
+        (0 == pHddCtx->cfg_ini->infraStaKeepAlivePeriod))
+        return;
+
+    rcu_read_lock();
+    in_dev = __in_dev_get_rcu(pAdapter->dev);
+    ifa = in_dev ? READ_ONCE(in_dev->ifa_list) : NULL;
+    if (ifa)
+        addr = ifa->ifa_local;
+    rcu_read_unlock();
+    if (!addr)
+        return;
+
+    vos_mem_zero(&request, sizeof(request));
+    request.packetType = SIR_KEEP_ALIVE_UNSOLICIT_ARP_RSP;
+    request.timePeriod = pHddCtx->cfg_ini->infraStaKeepAlivePeriod;
+    /* RFC 5227: sender and target address are the same in an announcement */
+    vos_mem_copy(request.hostIpv4Addr, &addr, sizeof(request.hostIpv4Addr));
+    vos_mem_copy(request.destIpv4Addr, &addr, sizeof(request.destIpv4Addr));
+    vos_mem_set(request.destMacAddr, sizeof(request.destMacAddr), 0xff);
+
+    /* The BSSID is filled in from the session */
+    if (eHAL_STATUS_SUCCESS != sme_SetKeepAlive(WLAN_HDD_GET_HAL_CTX(pAdapter),
+                                         pAdapter->sessionId, &request))
+        hddLog(LOGE, FL("Failed to set the ARP keep alive"));
+}
+
 void __hdd_ipv4_notifier_work_queue(struct work_struct *work)
 {
     hdd_adapter_t* pAdapter =
@@ -1027,6 +1068,12 @@ void __hdd_ipv4_notifier_work_queue(struct work_struct *work)
     if (0 != status)
     {
         return;
+    }
+
+    if (eConnectionState_Associated ==
+                (WLAN_HDD_GET_STATION_CTX_PTR(pAdapter))->conn_info.connState)
+    {
+        hdd_set_grat_arp_keepalive(pAdapter);
     }
 
     if ((eConnectionState_Associated ==
