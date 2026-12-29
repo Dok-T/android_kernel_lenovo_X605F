@@ -28673,7 +28673,8 @@ WDI_ProcessPrefNetworkFoundInd
   wdiInd.wdiIndicationData.wdiPrefNetworkFoundInd.rssi = pNetwFoundParams->rssi;
   wdiInd.wdiIndicationData.wdiPrefNetworkFoundInd.frameLength =
       pNetwFoundParams->frameLength;
-  wdiInd.wdiIndicationData.wdiPrefNetworkFoundInd.freq = pNetwFoundParams->freq;
+  /* Not sent by this firmware: the channel comes from the frame. */
+  wdiInd.wdiIndicationData.wdiPrefNetworkFoundInd.freq = 0;
   wpalMemoryCopy( wdiInd.wdiIndicationData.wdiPrefNetworkFoundInd.pData,
       (wpt_uint8 *)pEventData->pEventData + sizeof(tPrefNetwFoundParams),
       pNetwFoundParams->frameLength);
