@@ -40,12 +40,13 @@ prepare() {
 }
 install_zip() { $1 "$top/ub" 3 9 "$2" 9>> "$t/log"; }
 
-good() {
-  prepare "$1"
-  install_zip "$2" "$zip"
+# installed <shell> <USB option>: only the kernel and the USB option of the boot image change
+installed() {
+  cp "$t/boot" "$t/old"
+  install_zip "$1" "$zip"
   grep -q 'Done and checked' "$t/log"
-  cmp "$top/before" "$t"/sdcard/X605F-boot/boot-*.img
-  python3 -I - "$top/kernel" "$top/before" "$t/boot" <<'PY'
+  cmp "$t/old" "$t"/sdcard/X605F-boot/boot-*.img
+  python3 -I - "$top/kernel" "$t/old" "$t/boot" "$2" <<'PY'
 import struct, sys
 
 def load(path):
@@ -60,8 +61,28 @@ image = open(sys.argv[1], "rb").read()
 old, new = load(sys.argv[2]), load(sys.argv[3])
 usb = "androidboot.usbconfigfs="
 assert new[0] == image and new[1] == old[1] != b"" and new[2] == old[2] and new[4] == 0x4000000
-assert new[3] == [a for a in old[3] if not a.startswith(usb)] + [usb + "true"], new[3]
+assert new[3] == [a for a in old[3] if not a.startswith(usb)] + sys.argv[4].split(), new[3]
 PY
+}
+good() {
+  prepare "$1"
+  installed "$2" androidboot.usbconfigfs=true
+}
+# Android 15 with the option that the zips up to r60 added: it goes away
+android15() {
+  prepare android15
+  python3 -I - "$t/boot" <<'PY'
+import struct, sys
+with open(sys.argv[1], "r+b") as f:
+    head = bytearray(f.read(2048))
+    struct.pack_into("<I", head, 44, 15 << 25 | 26 << 4 | 12)
+    cmd = head[64:576].split(b"\0")[0].split(b" ")
+    cmd = [a for a in cmd if not a.startswith(b"androidboot.usbconfigfs=")] + [b"androidboot.usbconfigfs=true"]
+    head[64:576] = b" ".join(cmd).ljust(512, b"\0")
+    f.seek(0)
+    f.write(head)
+PY
+  installed dash ""
 }
 # A second installation gives the same image
 again() {
@@ -88,7 +109,7 @@ empty() {
 
 # set -e does not apply in a function called from a condition: each case is its own process
 declare -A pid
-for c in "good busybox 'busybox sh'" again damaged empty; do
+for c in "good busybox 'busybox sh'" android15 again damaged empty; do
   (set -e; eval "$c") & pid[$c]=$!
 done
 fail=0

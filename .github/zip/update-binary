@@ -63,8 +63,12 @@ ui "- Replacing the kernel"
 # Image.gz-dtb has its own device tree
 rm -f kernel_dtb
 cp ../Image.gz-dtb kernel || die "no room in /tmp"
-# This kernel only has the configfs USB gadget: no ADB without it
-sed -e '/^cmdline=/s/ *androidboot\.usbconfigfs=[a-z]*//g' -e '/^cmdline=/s/ *$/ androidboot.usbconfigfs=true/' header > h && mv h header
+# This kernel only has the configfs USB gadget: no ADB on Android 9 and 10 without this option. On Android 15 the USB service
+# drives the port: with the option init drives it too, and file transfer stops after two seconds
+usb=' androidboot.usbconfigfs=true'
+grep -q '^os_version=15\.' header && usb=
+sed -e '/^cmdline=/s/ *androidboot\.usbconfigfs=[a-z]*//g' -e "/^cmdline=/s/ *\$/$usb/" header > h && mv h header
+cmdline=$(grep '^cmdline=' header)
 $RUN ../magiskboot repack -n ../old.img ../new.img > /dev/null 2>&1 || die "the new boot image cannot be made"
 cd ..
 $RUN ./magiskboot verify new.img > /dev/null 2>&1 || $RUN ./magiskboot sign-avb1 new.img > /dev/null 2>&1
@@ -73,7 +77,7 @@ $RUN ./magiskboot verify new.img > /dev/null 2>&1 || die "the new boot image is 
 mkdir c && cd c && $RUN ../magiskboot unpack -n -h ../new.img > /dev/null 2>&1 || die "the new boot image is not valid"
 cat kernel kernel_dtb 2> /dev/null | cmp -s - ../Image.gz-dtb || die "the kernel in the new boot image is wrong"
 cmp -s ramdisk.cpio ../w/ramdisk.cpio || die "the ramdisk in the new boot image is wrong"
-grep -q '^cmdline=.* androidboot.usbconfigfs=true$' header || die "the command line in the new boot image is wrong"
+[ "$(grep '^cmdline=' header)" = "$cmdline" ] || die "the command line in the new boot image is wrong"
 cd ..
 
 ui "- Writing the boot partition"
