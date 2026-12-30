@@ -47,6 +47,7 @@
 #define FTS_DRIVER_NAME                     "fts_ts"
 #define INTERVAL_READ_REG                   100  /* unit:ms */
 #define TIMEOUT_READ_REG                    1000 /* unit:ms */
+#define FTS_BUS_LATENCY_US                  100
 #if FTS_POWER_SOURCE_CUST_EN
 #define FTS_VTG_MIN_UV                      2600000
 #define FTS_VTG_MAX_UV                      3300000
@@ -319,6 +320,8 @@ void fts_tp_state_recovery(struct i2c_client *client)
     FTS_FUNC_ENTER();
     /* wait tp stable */
     fts_wait_tp_to_valid(client);
+    /* recover TP headset state 0x90 and charger state 0x8B at the next touch */
+    fts_data->headset_sent = -1;
     /* recover TP charger state 0x8B */
     /* recover TP glove state 0xC0 */
     /* recover TP cover state 0xC1 */
@@ -659,6 +662,7 @@ static void fts_release_all_finger(void)
 #endif
     input_report_key(input_dev, BTN_TOUCH, 0);
     input_sync(input_dev);
+    fts_data->touchs = 0;
 
     mutex_unlock(&fts_data->report_mutex);
     FTS_FUNC_EXIT();
@@ -841,6 +845,52 @@ static int fts_input_report_a(struct fts_ts_data *data)
 }
 #endif
 
+/*
+ * The chip changes its filters with a headset or a charger. Lenovo wrote both
+ * registers before each read, so each touch waited for them. Now they follow
+ * the report: when the first finger lands, after a reset, which clears them,
+ * and when one of them changes.
+ */
+static void fts_write_state(struct fts_ts_data *data, bool force)
+{
+    int headset = headset_flag == 1;
+    int charge = charge_flag == 1;
+
+    if (!force && headset == data->headset_sent && charge == data->charge_sent)
+        return;
+
+    data->headset_sent = headset;
+    data->charge_sent = charge;
+    if (fts_i2c_write_reg(data->client, 0x90, headset) < 0 ||
+        fts_i2c_write_reg(data->client, FTS_REG_CHARGER_MODE_EN, charge) < 0) {
+        FTS_ERROR("write R90 or R8B fail");
+        data->headset_sent = -1;
+    }
+}
+
+/*
+ * An empty entry ends the list of touches. Read as many entries as in the last
+ * report and one more, then the rest only if that one is not empty. One finger
+ * takes 0.4 ms on the bus, all ten entries take 1.5 ms.
+ */
+static int fts_read_points(struct fts_ts_data *data, int points)
+{
+    u8 *buf = data->point_buf;
+    int size = data->pnt_buf_size;
+    int len = min(size, FTS_TOUCH_X_H_POS + (max(points, 1) + 1) * FTS_ONE_TCH_LEN);
+    int last_id = len - FTS_ONE_TCH_LEN + FTS_TOUCH_ID_POS - FTS_TOUCH_X_H_POS;
+    int ret;
+
+    memset(buf, 0xFF, size);
+    buf[0] = 0x00;
+    ret = fts_i2c_read(data->client, buf, 1, buf, len);
+    if (ret < 0 || len == size || (buf[last_id] >> 4) >= FTS_MAX_ID)
+        return ret;
+
+    buf[len] = len;
+    return fts_i2c_read(data->client, buf + len, 1, buf + len, size - len);
+}
+
 /*****************************************************************************
 *  Name: fts_read_touchdata
 *  Brief:
@@ -856,37 +906,9 @@ static int fts_read_touchdata(struct fts_ts_data *data)
     int base;
     struct ts_event *events = data->events;
     int max_touch_num = data->pdata->max_touch_number;
+    int last_points = data->touch_point;
     u8 *buf = data->point_buf;
     struct i2c_client *client = data->client;
-
-//sunjingtao@wind-mobi.com add at 20180801 begin
-     if(headset_flag == 1)
-    {
-
-    	ret = fts_i2c_write_reg(data->client, 0x90, 0x01);
-    	if (ret < 0)
-        	FTS_ERROR("write R90 fail, ret=%d", ret);
-    }
-    else
-    {
-
-    	ret = fts_i2c_write_reg(data->client, 0x90, 0x00);
-    	if (ret < 0)
-        	FTS_ERROR("write R90 fail, ret=%d", ret);
-    }
-    if(charge_flag == 1)
-    {
-    	ret = fts_i2c_write_reg(data->client, FTS_REG_CHARGER_MODE_EN, 0x01);
-    	if (ret < 0)
-        	FTS_ERROR("write R8B fail, ret=%d", ret);
-    }
-    else
-    {
-    	ret = fts_i2c_write_reg(data->client, FTS_REG_CHARGER_MODE_EN, 0x00);
-    	if (ret < 0)
-        	FTS_ERROR("write R8B fail, ret=%d", ret);
-    }
-//sunjingtao@wind-mobi.com add at 20180801 end
 
 #if FTS_GESTURE_EN
     if (0 == fts_gesture_readdata(data)) {
@@ -904,10 +926,7 @@ static int fts_read_touchdata(struct fts_ts_data *data)
     data->point_num = 0;
     data->touch_point = 0;
 
-    memset(buf, 0xFF, data->pnt_buf_size);
-    buf[0] = 0x00;
-
-    ret = fts_i2c_read(data->client, buf, 1, buf, data->pnt_buf_size);
+    ret = fts_read_points(data, last_points);
     if (ret < 0) {
         FTS_ERROR("read touchdata failed, ret:%d", ret);
         return ret;
@@ -983,6 +1002,15 @@ static void fts_report_event(struct fts_ts_data *data)
 #endif
 }
 
+/* The time of the touch, before the thread starts and reads the chip */
+static irqreturn_t fts_ts_hard_interrupt(int irq, void *data)
+{
+    struct fts_ts_data *ts_data = data;
+
+    ts_data->irq_time = ktime_get();
+    return IRQ_WAKE_THREAD;
+}
+
 /*****************************************************************************
 *  Name: fts_ts_interrupt
 *  Brief:
@@ -993,6 +1021,7 @@ static void fts_report_event(struct fts_ts_data *data)
 static irqreturn_t fts_ts_interrupt(int irq, void *data)
 {
     int ret = 0;
+    bool first;
     struct fts_ts_data *ts_data = (struct fts_ts_data *)data;
 
     if (!ts_data) {
@@ -1004,22 +1033,38 @@ static irqreturn_t fts_ts_interrupt(int irq, void *data)
     if (fts_is_deaf())
         return IRQ_HANDLED;
 
+    /* A core in deep sleep would answer the I2C bus late */
+    if (pm_qos_request_active(&ts_data->bus_qos))
+        pm_qos_update_request(&ts_data->bus_qos, FTS_BUS_LATENCY_US);
+
 #if FTS_ESDCHECK_EN
     fts_esdcheck_set_intr(1);
 #endif
 
+    first = !ts_data->touchs;
     ret = fts_read_touchdata(ts_data);
     if (ret == 0) {
         mutex_lock(&ts_data->report_mutex);
+        input_set_timestamp(ts_data->input_dev, ts_data->irq_time);
         fts_report_event(ts_data);
         mutex_unlock(&ts_data->report_mutex);
     }
+    fts_write_state(ts_data, first || ret);
 
 #if FTS_ESDCHECK_EN
     fts_esdcheck_set_intr(0);
 #endif
 
+    if (pm_qos_request_active(&ts_data->bus_qos))
+        pm_qos_update_request(&ts_data->bus_qos, PM_QOS_DEFAULT_VALUE);
+
     return IRQ_HANDLED;
+}
+
+static void fts_release_bus_qos(struct fts_ts_data *ts_data)
+{
+    if (pm_qos_request_active(&ts_data->bus_qos))
+        pm_qos_remove_request(&ts_data->bus_qos);
 }
 
 /*****************************************************************************
@@ -1032,6 +1077,7 @@ static irqreturn_t fts_ts_interrupt(int irq, void *data)
 static int fts_irq_registration(struct fts_ts_data *ts_data)
 {
     int ret = 0;
+    int bus_irq;
     struct fts_ts_platform_data *pdata = ts_data->pdata;
 
     ts_data->irq = gpio_to_irq(pdata->irq_gpio);
@@ -1042,9 +1088,22 @@ static int fts_irq_registration(struct fts_ts_data *ts_data)
     if (0 == pdata->irq_gpio_flags)
         pdata->irq_gpio_flags = IRQF_TRIGGER_FALLING;
     FTS_INFO("irq flag:%x", pdata->irq_gpio_flags);
-    ret = request_threaded_irq(ts_data->irq, NULL, fts_ts_interrupt,
+
+    bus_irq = of_irq_get(ts_data->client->adapter->dev.parent->of_node, 0);
+    if (bus_irq > 0) {
+        ts_data->bus_qos.type = PM_QOS_REQ_AFFINE_IRQ;
+        ts_data->bus_qos.irq = bus_irq;
+        pm_qos_add_request(&ts_data->bus_qos, PM_QOS_CPU_DMA_LATENCY,
+                           PM_QOS_DEFAULT_VALUE);
+    } else {
+        FTS_ERROR("no interrupt for the I2C bus: %d", bus_irq);
+    }
+
+    ret = request_threaded_irq(ts_data->irq, fts_ts_hard_interrupt, fts_ts_interrupt,
                                pdata->irq_gpio_flags | IRQF_ONESHOT,
                                ts_data->client->name, ts_data);
+    if (ret)
+        fts_release_bus_qos(ts_data);
 
     return ret;
 }
@@ -1679,6 +1738,7 @@ static int fts_ts_remove(struct i2c_client *client)
 #endif
 
     free_irq(ts_data->irq, ts_data);
+    fts_release_bus_qos(ts_data);
     input_unregister_device(ts_data->input_dev);
 
     if (gpio_is_valid(ts_data->pdata->reset_gpio))

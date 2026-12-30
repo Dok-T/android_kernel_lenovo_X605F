@@ -43,6 +43,8 @@
 #include <linux/module.h>
 #include <linux/gpio.h>
 #include <linux/of_gpio.h>
+#include <linux/of_irq.h>
+#include <linux/pm_qos.h>
 #include <linux/regulator/consumer.h>
 #include <linux/firmware.h>
 #include <linux/debugfs.h>
@@ -153,6 +155,10 @@ struct fts_ts_data {
     bool key_down;
     int touch_point;
     int point_num;
+    ktime_t irq_time;
+    struct pm_qos_request bus_qos;
+    int headset_sent;
+    int charge_sent;
     struct proc_dir_entry *proc;
     u8 proc_opmode;
 #if FTS_PINCTRL_EN
