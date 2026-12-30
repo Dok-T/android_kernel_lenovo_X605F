@@ -417,10 +417,14 @@ struct msm_smem *msm_smem_user_to_kernel(struct msm_vidc_inst *inst,
 		u32 size, enum hal_buffer buffer_type);
 
 /*
- * VENUS_BUFFER_SIZE() of msm-3.18, for the formats that msm-4.19 counts in
- * another way. The gralloc and OMX libraries of the msm-3.18 vendor partition
- * allocate this size. The msm-4.19 macro asks for more in NV12_UBWC, and vb2
- * then refuses every capture buffer of the decoder with -EINVAL.
+ * VENUS_BUFFER_SIZE() of msm-3.18 for NV12_UBWC. The gralloc and OMX libraries
+ * of the msm-3.18 vendor partition allocate this size. The msm-4.19 macro asks
+ * for more, and vb2 then refuses every capture buffer of the decoder with
+ * -EINVAL.
+ *
+ * NV12 and NV21 are the reverse: msm-3.18 allocates 16 KiB more than msm-4.19.
+ * Keep the msm-4.19 size there. A gralloc built with the msm-4.19 headers
+ * allocates no more than that, and vb2 refused every frame of the camera.
  */
 static inline u32 msm_vidc_buffer_size(u32 color_fmt, u32 width, u32 height)
 {
@@ -436,11 +440,6 @@ static inline u32 msm_vidc_buffer_size(u32 color_fmt, u32 width, u32 height)
 	uv_sclines = VENUS_UV_SCANLINES(color_fmt, height);
 
 	switch (color_fmt) {
-	case COLOR_FMT_NV12:
-	case COLOR_FMT_NV21:
-		size = y_stride * y_sclines + uv_stride * uv_sclines + SZ_4K +
-			max(extra_size, 8 * y_stride);
-		break;
 	case COLOR_FMT_NV12_UBWC:
 		size = ALIGN(y_stride * y_sclines, SZ_4K) +
 			ALIGN(uv_stride * uv_sclines, SZ_4K) +
